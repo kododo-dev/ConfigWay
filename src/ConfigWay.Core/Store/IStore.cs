@@ -34,4 +34,24 @@ public interface IStore
     /// Non-existent keys are silently ignored.
     /// </summary>
     Task DeleteAsync(IReadOnlyCollection<string> keys, CancellationToken stoppingToken = default);
+
+    /// <summary>
+    /// Removes the settings with the keys in <paramref name="keysToDelete"/>, then persists
+    /// <paramref name="settings"/>, as one change: either both are kept or neither is.
+    /// A key in both lists ends up with the value from <paramref name="settings"/>.
+    /// </summary>
+    /// <remarks>
+    /// The default implementation calls <see cref="DeleteAsync"/> and then <see cref="SetAsync"/>, which is not
+    /// atomic; stores that can do better (e.g. in a database transaction) should override it.
+    /// </remarks>
+    async Task UpdateAsync(
+        IReadOnlyCollection<Setting> settings,
+        IReadOnlyCollection<string> keysToDelete,
+        CancellationToken stoppingToken = default)
+    {
+        if (keysToDelete.Count > 0)
+            await DeleteAsync(keysToDelete, stoppingToken);
+        if (settings.Count > 0)
+            await SetAsync(settings, stoppingToken);
+    }
 }

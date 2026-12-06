@@ -1,5 +1,5 @@
 export interface Field {
-  key: string;   // relative key (property name)
+  key: string;   // relative key
   name: string;
   type: 'String' | 'Bool' | 'Number' | 'Enum';
   value: string | null;
@@ -7,7 +7,14 @@ export interface Field {
   isSensitive: boolean;
   hasOverride: boolean;
   description: string | null;
-  options: { value: string; label: string }[] | null;
+  options: EnumOption[] | null;
+}
+
+/** A member of an enum: its name, display name and numeric value; configuration accepts the name or the number. */
+export interface EnumOption {
+  value: string;
+  label: string;
+  number: string;
 }
 
 export interface Section {
@@ -35,7 +42,10 @@ export interface ArrayItem {
   value: string | null;
   defaultValue: string | null;
   type: 'String' | 'Bool' | 'Number' | 'Enum' | null;
-  options: { value: string; label: string }[] | null;
+  /** Items of a collection marked as a password: the values come masked. */
+  isSensitive: boolean;
+  hasOverride: boolean;
+  options: EnumOption[] | null;
   // complex arrays:
   fields: Field[];
   sections: Section[];

@@ -136,9 +136,12 @@ Model edycji (`FeatureFlag`): `id`, `enabled`, `requirementType` (Any/All), `fil
 **Walidacja** (`IValidatableObject`; Reiho zwraca ProblemDetails z kluczami typu
 `flag.filters[1].parameters`):
 - `id`: niepuste, bez spacji na brzegach, bez `:`, najwyżej 200 znaków;
-- Percentage: `Value` w zakresie 0-100;
-- TimeWindow: `Start` i/lub `End` jako data, `Start < End`; zapis w RFC 1123 (UTC); `Recurrence`
-  zachowywane bez sprawdzania (edycja w F4);
+- Percentage: `Value` w zakresie 0-100 (NaN i nieskończoność odrzucane);
+- TimeWindow: `Start` i/lub `End` jako data, `Start < End`; czasy zapisywane tak, jak przyszły (offset
+  wyznacza strefę powtarzania, czas bez offsetu to czas lokalny serwera, tak jak czyta go biblioteka); edytor
+  wysyła ISO 8601 z offsetem przeglądarki. `Recurrence` (edycja w F4) sprawdzane regułami samej biblioteki
+  (`TimeWindowFilter.BindParameters`): wymagane `Start` i `End`, `Pattern` i `Range`, okno nie dłuższe niż
+  okres, `Start` w jednym z dni tygodnia itd., żeby zapisana flaga nie rzucała wyjątku przy każdym sprawdzeniu;
 - Targeting: `Audience` wymagane, niepuste nazwy, grupy bez duplikatów, procenty 0-100;
 - inne filtry: dowolne parametry, ale **nazwa musi należeć do zarejestrowanego filtra**, gdy aplikacja ma
   `AddFeatureManagement` (`RegisteredFilters`, dopasowanie jak w bibliotece: pełny alias albo ostatni segment,

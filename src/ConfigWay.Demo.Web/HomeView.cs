@@ -63,7 +63,7 @@ static class HomeView
             <body>
               <div class="hero">
                 <h1>ConfigWay Demo</h1>
-                <p>This app demonstrates ConfigWay — a runtime configuration editor for ASP.NET Core.
+                <p>This app demonstrates ConfigWay, a runtime configuration editor for ASP.NET Core.
                    All settings below are live and can be changed without restarting the application.</p>
                 <a class="btn" href="{{basePath}}config">
                   <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -72,7 +72,7 @@ static class HomeView
                   </svg>
                   Open Configuration Editor
                 </a>
-                <p class="note">Changes take effect immediately — no restart needed.</p>
+                <p class="note">Changes take effect immediately, without a restart.</p>
               </div>
 
               <div class="grid">

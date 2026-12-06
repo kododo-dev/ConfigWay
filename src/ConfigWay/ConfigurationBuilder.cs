@@ -35,6 +35,19 @@ public sealed class ConfigurationBuilder(IHostApplicationBuilder builder)
     /// </summary>
     public TimeSpan? ReloadInterval { get; set; }
 
+    /// <summary>
+    /// Gets or sets whether the application starts when the store cannot be initialized or read, e.g. because the
+    /// database is down. Defaults to <c>false</c>: the error is thrown and the application does not start.
+    /// When <c>true</c>, the application starts with the configuration below ConfigWay, without the overrides, and
+    /// logs a warning. ConfigWay then tries the store again every <see cref="ReloadInterval"/>, or every
+    /// 30 seconds when it is not set, and loads the overrides once the store answers.
+    /// </summary>
+    /// <remarks>
+    /// Until then the options have the values from the other configuration sources, which may differ from what
+    /// was saved in ConfigWay. Enable it only when that is safe for the application.
+    /// </remarks>
+    public bool AllowStartWithoutStore { get; set; }
+
     internal Dictionary<string, Type> OptionTypes { get; } = [];
 
     internal List<StoreConfigurationProvider> Providers { get; } = [];
@@ -50,7 +63,7 @@ public sealed class ConfigurationBuilder(IHostApplicationBuilder builder)
     /// </typeparam>
     /// <param name="sectionName">
     /// The configuration section name. When omitted, the class name is used with any
-    /// trailing <c>Options</c> suffix stripped (e.g. <c>SmtpOptions</c> → <c>Smtp</c>).
+    /// trailing <c>Options</c> suffix stripped (e.g. <c>Smtp</c> for <c>SmtpOptions</c>).
     /// </param>
     /// <returns>The same builder instance for method chaining.</returns>
     public ConfigurationBuilder AddOptions<TOptions>(string? sectionName = null) where TOptions : class, new()

@@ -1,21 +1,16 @@
-import { useState } from 'react';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
+import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
-import Collapse from '@mui/material/Collapse';
-import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import RestoreIcon from '@mui/icons-material/Restore';
-import FolderOpenIcon from '@mui/icons-material/FolderOpen';
-import FolderIcon from '@mui/icons-material/Folder';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
-import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import { useTheme } from '@mui/material/styles';
 import { useI18n } from '../../i18n/I18nContext';
 import FieldEditor from './FieldEditor';
+import Group, { indent } from './Group';
+import SectionCard from './SectionCard';
+import type { SettingsHandlers } from './SectionCard';
 import type { ArrayField, ArrayItem, Field } from '../../api/api.model';
 import {
   itemFullKey, itemFieldFullKey,
@@ -23,36 +18,19 @@ import {
   buildArrayResetPatch, arrayHasOverrides,
   buildFieldResetPatch, complexItemHasOverrides, buildComplexItemResetPatch,
 } from '../../utils/settings';
-import type { ResetPatch } from '../../utils/settings';
-import Highlight from '../common/Highlight';
 
-const MONO = { fontFamily: "'IBM Plex Mono', monospace" };
-
-interface ArrayCardProps {
+interface ArrayCardProps extends SettingsHandlers {
   array: ArrayField;
-  arrayPrefix: string;         // full key of the array (parent prefix + ":" + array.key)
-  draft: Record<string, string>;
-  onChange: (key: string, value: string) => void;
-  onAdd: (patch: Record<string, string>) => void;
-  onRemove: (keysToDelete: string[]) => void;
-  onReset: (patch: ResetPatch) => void;
-  depth?: number;
-  searchQuery?: string;
+  /** The full key of the array. */
+  arrayPrefix: string;
+  depth: number;
 }
 
-const ArrayCard = ({
-  array, arrayPrefix, draft, onChange, onAdd, onRemove, onReset, depth = 0, searchQuery = '',
-}: ArrayCardProps) => {
-  const theme  = useTheme();
-  const { t }  = useI18n();
-  const isDark = theme.palette.mode === 'dark';
-  const [collapsed, setCollapsed] = useState(false);
+const ArrayCard = ({ array, arrayPrefix, depth, ...handlers }: ArrayCardProps) => {
+  const { t } = useI18n();
+  const { draft, onChange, onAdd, onRemove, onReset, searchQuery = '' } = handlers;
 
-  const borderColor  = isDark ? '#2e2e2e' : '#ddd';
-  const headerBg     = isDark ? '#1e1e1e' : '#f5f5f5';
-  const bg           = isDark ? '#242424' : '#fff';
-
-  // Server items: always show non-deletable ones; show deletable ones only if their key is still in draft
+  // A deletable item stays shown while its keys are in the draft.
   const serverItemIndices = array.items
     .filter(item => {
       if (!item.isDeletable) return true;
@@ -61,7 +39,7 @@ const ArrayCard = ({
     })
     .map(i => i.index);
 
-  // Draft-only items: locally added, not yet saved (not in array.items)
+  // Items added in the draft and not saved yet.
   const serverIndexSet = new Set(array.items.map(i => i.index));
   const draftOnlyIndices = Object.keys(draft)
     .filter(k => k.startsWith(arrayPrefix + ':'))
@@ -70,378 +48,106 @@ const ArrayCard = ({
 
   const allIndices: number[] = [...new Set([...serverItemIndices, ...draftOnlyIndices])].sort((a, b) => a - b);
 
-  const hasOverrides = arrayHasOverrides(array, arrayPrefix, draft);
-
   const handleAdd = () => {
-    const newIndex = nextArrayIndex({ ...array, items: allIndices.map(i => ({ index: i } as ArrayItem)) });
+    // Past the removed items too, so that a new item never takes the place of one that is being deleted.
+    const newIndex = nextArrayIndex({ ...array, items: [...array.items, ...allIndices.map(i => ({ index: i } as ArrayItem))] });
     onAdd(buildNewItemDraft(array, arrayPrefix, newIndex));
   };
 
   const handleRemove = (index: number) => {
     const originalItem = array.items.find(i => i.index === index);
-    const serverKeys = originalItem
-      ? collectItemKeys(array, arrayPrefix, index)
-      : [];
     const draftPrefix = itemFullKey(arrayPrefix, index) + ':';
-    const simpleKey   = itemFullKey(arrayPrefix, index);
-    const draftKeys   = Object.keys(draft).filter(
-      k => k === simpleKey || k.startsWith(draftPrefix)
-    );
-    onRemove(serverKeys);
-    draftKeys.forEach(k => onChange(k, '__DELETE__'));
-  };
-
-  const handleReset = () => {
-    onReset(buildArrayResetPatch(array, arrayPrefix, draft));
-  };
-
-  const isSearching = !!searchQuery;
-
-  return (
-    <Box sx={{
-      border: `1px solid ${borderColor}`,
-      borderRadius: '6px',
-      overflow: 'hidden',
-      background: bg,
-    }}>
-      {/* Header */}
-      <Box
-        sx={{
-          display: 'flex', alignItems: 'center', gap: 1,
-          px: 2, py: 1,
-          borderBottom: collapsed ? 'none' : `1px solid ${borderColor}`,
-          background: headerBg,
-          cursor: 'pointer',
-          userSelect: 'none',
-          '&:hover': { opacity: 0.85 },
-        }}
-        onClick={() => setCollapsed(v => !v)}
-      >
-        {collapsed
-          ? <FolderIcon sx={{ fontSize: 13, color: isDark ? '#555' : '#aaa' }} />
-          : <FolderOpenIcon sx={{ fontSize: 13, color: isDark ? '#555' : '#aaa' }} />
-        }
-        <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, gap: 0.5 }}>
-          <Typography sx={{ ...MONO, fontSize: '0.74rem', fontWeight: 700, color: theme.palette.text.secondary }}>
-            <Highlight text={array.name} query={searchQuery} />
-          </Typography>
-          <Typography sx={{ ...MONO, fontSize: '0.7rem', color: isDark ? '#555' : '#bbb', ml: 0.5 }}>
-            [{allIndices.length}]
-          </Typography>
-          {array.description && (
-            <Tooltip title={array.description} placement="top" arrow>
-              <InfoOutlinedIcon sx={{
-                fontSize: 13, ml: 0.25,
-                color: isDark ? '#444' : '#ccc',
-                cursor: 'help',
-                '&:hover': { color: theme.palette.text.secondary },
-              }} />
-            </Tooltip>
-          )}
-        </Box>
-        {hasOverrides && (
-          <Tooltip title={t.resetArray} placement="top" arrow>
-            <IconButton
-              size="small"
-              onClick={e => { e.stopPropagation(); handleReset(); }}
-              sx={{ color: isDark ? '#555' : '#ccc', p: '3px', '&:hover': { color: theme.palette.warning.main } }}
-            >
-              <RestoreIcon sx={{ fontSize: 14 }} />
-            </IconButton>
-          </Tooltip>
-        )}
-        <Tooltip title={collapsed ? t.expand : t.collapse}>
-          <Box component="span" sx={{ display: 'flex', color: isDark ? '#444' : '#bbb' }}>
-            {collapsed ? <ExpandMoreIcon sx={{ fontSize: 14 }} /> : <ExpandLessIcon sx={{ fontSize: 14 }} />}
-          </Box>
-        </Tooltip>
-      </Box>
-
-      <Collapse in={!collapsed}>
-        <Box>
-          {allIndices.map(index => {
-            const serverItem = array.items.find(i => i.index === index);
-            const isDeletable = serverItem ? serverItem.isDeletable : true;
-            const itemHasOvr  = !isDeletable && complexItemHasOverrides(array, arrayPrefix, index, draft);
-
-            const simpleItemField: Field | null = (!array.isSimple || !serverItem) ? null : {
-              key:          String(index),
-              name:         '',
-              type:         (serverItem.type ?? 'String') as Field['type'],
-              value:        serverItem.value,
-              defaultValue: serverItem.defaultValue,
-              isSensitive:  false,
-              hasOverride:  false,
-              description:  null,
-              options:      serverItem.options ?? null,
-            };
-
-            return (
-              <Box
-                key={index}
-                sx={{
-                  borderBottom: `1px solid ${borderColor}`,
-                  '&:last-child': { borderBottom: 'none' },
-                }}
-              >
-                {/* Item header row */}
-                <Box sx={{
-                  display: 'flex', alignItems: 'center',
-                  px: 1.5, py: 0.5,
-                  background: isDark ? '#1c1c1c' : '#fafafa',
-                  borderBottom: `1px solid ${isDark ? '#222' : '#eee'}`,
-                }}>
-                  <Typography sx={{ ...MONO, fontSize: '0.7rem', color: isDark ? '#555' : '#bbb', flex: 1 }}>
-                    [{index}]
-                  </Typography>
-                  {!isDeletable && itemHasOvr && (
-                    <Tooltip title={t.resetItem} placement="top" arrow>
-                      <IconButton
-                        size="small"
-                        onClick={() => onReset(buildComplexItemResetPatch(array, arrayPrefix, index, draft))}
-                        sx={{ color: isDark ? '#555' : '#ccc', p: '3px', '&:hover': { color: theme.palette.warning.main } }}
-                      >
-                        <RestoreIcon sx={{ fontSize: 14 }} />
-                      </IconButton>
-                    </Tooltip>
-                  )}
-                  {isDeletable && (
-                    <Tooltip title="Remove">
-                      <IconButton
-                        size="small"
-                        onClick={() => handleRemove(index)}
-                        sx={{ color: isDark ? '#555' : '#ccc', '&:hover': { color: theme.palette.error.main } }}
-                      >
-                        <DeleteOutlineIcon sx={{ fontSize: 14 }} />
-                      </IconButton>
-                    </Tooltip>
-                  )}
-                </Box>
-
-                {/* Item content */}
-                {array.isSimple ? (
-                  <SimpleItemEditor
-                    index={index}
-                    arrayPrefix={arrayPrefix}
-                    draft={draft}
-                    onChange={onChange}
-                    item={serverItem ?? array.template}
-                    onReset={!isDeletable && simpleItemField
-                      ? () => onReset(buildFieldResetPatch(itemFullKey(arrayPrefix, index), simpleItemField))
-                      : undefined}
-                    depth={depth}
-                    searchQuery={searchQuery}
-                  />
-                ) : (
-                  <ComplexItemContent
-                    index={index}
-                    arrayPrefix={arrayPrefix}
-                    item={serverItem ?? array.template}
-                    isDeletable={isDeletable}
-                    draft={draft}
-                    onChange={onChange}
-                    onReset={onReset}
-                    depth={depth}
-                    searchQuery={searchQuery}
-                    isSearching={isSearching}
-                  />
-                )}
-              </Box>
-            );
-          })}
-
-          {/* Add button */}
-          <Box sx={{ px: 1.5, py: 1, display: 'flex', justifyContent: 'flex-start' }}>
-            <Button
-              size="small"
-              startIcon={<AddIcon sx={{ fontSize: 13 }} />}
-              onClick={handleAdd}
-              sx={{
-                ...MONO,
-                fontSize: '0.72rem',
-                color: isDark ? '#666' : '#aaa',
-                textTransform: 'none',
-                '&:hover': { color: theme.palette.primary.main },
-              }}
-            >
-              {t.addItem}
-            </Button>
-          </Box>
-        </Box>
-      </Collapse>
-    </Box>
-  );
-};
-
-// ── Simple item editor ────────────────────────────────────────────────────────
-
-interface SimpleItemEditorProps {
-  index: number;
-  arrayPrefix: string;
-  item: ArrayItem;
-  draft: Record<string, string>;
-  onChange: (key: string, value: string) => void;
-  onReset?: () => void;
-  depth: number;
-  searchQuery: string;
-}
-
-const SimpleItemEditor = ({ index, arrayPrefix, item, draft, onChange, onReset, depth, searchQuery }: SimpleItemEditorProps) => {
-  const fullKey = itemFullKey(arrayPrefix, index);
-  const syntheticField: Field = {
-    key:          String(index),
-    name:         '',
-    type:         (item.type ?? 'String') as Field['type'],
-    value:        item.value,
-    defaultValue: item.defaultValue,
-    isSensitive:  false,
-    hasOverride:  false,
-    description:  null,
-    options:      item.options ?? null,
+    const simpleKey = itemFullKey(arrayPrefix, index);
+    onRemove(originalItem ? collectItemKeys(array, arrayPrefix, index) : []);
+    Object.keys(draft)
+      .filter(k => k === simpleKey || k.startsWith(draftPrefix))
+      .forEach(k => onChange(k, '__DELETE__'));
   };
 
   return (
-    <FieldEditor
-      field={syntheticField}
-      fullKey={fullKey}
-      draft={draft[fullKey] ?? ''}
-      onChange={onChange}
-      onReset={onReset}
-      depth={depth + 1}
+    <Group
+      title={array.name}
+      description={array.description}
+      count={allIndices.length}
+      depth={depth}
       searchQuery={searchQuery}
-    />
-  );
-};
-
-// ── Complex item content ──────────────────────────────────────────────────────
-
-interface ComplexItemContentProps {
-  index: number;
-  arrayPrefix: string;
-  item: ArrayItem;
-  isDeletable: boolean;
-  draft: Record<string, string>;
-  onChange: (key: string, value: string) => void;
-  onReset: (patch: ResetPatch) => void;
-  depth: number;
-  searchQuery: string;
-  isSearching: boolean;
-}
-
-const ComplexItemContent = ({
-  index, arrayPrefix, item, isDeletable, draft, onChange, onReset, depth, searchQuery,
-}: ComplexItemContentProps) => {
-  const theme  = useTheme();
-  const isDark = theme.palette.mode === 'dark';
-  const itemPrefix = itemFullKey(arrayPrefix, index);
-
-  return (
-    <Box sx={{ pl: 0 }}>
-      {item.fields.map(f => {
-        const fk = itemFieldFullKey(arrayPrefix, index, f.key);
-        return (
-          <FieldEditor
-            key={f.key}
-            field={f}
-            fullKey={fk}
-            draft={draft[fk] ?? ''}
-            onChange={onChange}
-            onReset={!isDeletable ? () => onReset(buildFieldResetPatch(fk, f)) : undefined}
-            depth={depth + 1}
-            searchQuery={searchQuery}
-          />
+      resetLabel={t.resetArray}
+      onReset={onReset && arrayHasOverrides(array, arrayPrefix, draft) ? () => onReset(buildArrayResetPatch(array, arrayPrefix, draft)) : undefined}
+    >
+      {allIndices.map((index, position) => {
+        const serverItem = array.items.find(i => i.index === index);
+        const isDeletable = serverItem ? serverItem.isDeletable : true;
+        const item = serverItem ?? array.template;
+        const label = `${array.name} ${position + 1}`;
+        const remove = isDeletable && (
+          <Tooltip title={t.removeItem}>
+            <IconButton aria-label={`${t.removeItem}: ${label}`} onClick={() => handleRemove(index)}><DeleteOutlineIcon fontSize="small" /></IconButton>
+          </Tooltip>
         );
-      })}
-      {item.sections.length > 0 && (
-        <Box sx={{ p: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
-          {item.sections.map(sub => {
-            const subPrefix = `${itemPrefix}:${sub.key}`;
-            return (
-              <NestedSectionInItem
-                key={sub.key}
-                section={sub}
-                prefix={subPrefix}
-                draft={draft}
+
+        if (array.isSimple) {
+          // A secret is edited as text whatever its type, so that it stays masked.
+          const field: Field = {
+            key: String(index), name: label, type: item.isSensitive ? 'String' : (item.type ?? 'String') as Field['type'],
+            value: serverItem ? item.value : null, defaultValue: item.defaultValue,
+            isSensitive: item.isSensitive, hasOverride: serverItem ? item.hasOverride : false, description: null, options: item.options ?? null,
+          };
+          const fullKey = itemFullKey(arrayPrefix, index);
+          return (
+            <Box key={index} sx={{ display: 'flex', alignItems: 'flex-start', '& > :first-of-type': { flex: 1, minWidth: 0 } }}>
+              <FieldEditor
+                field={field}
+                fullKey={fullKey}
+                draft={draft[fullKey] ?? ''}
                 onChange={onChange}
-                onReset={!isDeletable ? onReset : undefined}
-                depth={depth + 1}
+                onReset={!isDeletable && onReset ? () => onReset(buildFieldResetPatch(fullKey, field)) : undefined}
+                depth={depth}
                 searchQuery={searchQuery}
-                isDark={isDark}
               />
-            );
-          })}
-        </Box>
-      )}
-      {item.arrays.map(nestedArr => (
-        <Box key={nestedArr.key} sx={{ p: 1 }}>
-          <ArrayCard
-            array={nestedArr}
-            arrayPrefix={`${itemPrefix}:${nestedArr.key}`}
-            draft={draft}
-            onChange={onChange}
-            onAdd={() => {}}
-            onRemove={() => {}}
-            onReset={() => {}}
-            depth={depth + 1}
-            searchQuery={searchQuery}
-          />
-        </Box>
-      ))}
-    </Box>
-  );
-};
+              {remove && <Box sx={{ alignSelf: 'stretch', borderTop: 1, borderColor: 'divider', pt: 1.25, pr: 1.5 }}>{remove}</Box>}
+            </Box>
+          );
+        }
 
-// Minimal nested section renderer for inside array items
-interface NestedSectionInItemProps {
-  section: { key: string; name: string; description: string | null; fields: import('../../api/api.model').Field[]; sections: import('../../api/api.model').Section[]; arrays: import('../../api/api.model').ArrayField[] };
-  prefix: string;
-  draft: Record<string, string>;
-  onChange: (key: string, value: string) => void;
-  onReset?: (patch: ResetPatch) => void;
-  depth: number;
-  searchQuery: string;
-  isDark: boolean;
-}
-
-const NestedSectionInItem = ({ section, prefix, draft, onChange, onReset, depth, searchQuery, isDark }: NestedSectionInItemProps) => {
-  const theme = useTheme();
-  const border = isDark ? '#2a2a2a' : '#eee';
-  return (
-    <Box sx={{ border: `1px solid ${border}`, borderRadius: '4px', overflow: 'hidden' }}>
-      <Box sx={{ px: 1.5, py: 0.5, background: isDark ? '#1c1c1c' : '#f8f8f8', borderBottom: `1px solid ${border}` }}>
-        <Typography sx={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: '0.72rem', fontWeight: 700, color: theme.palette.text.secondary }}>
-          {section.name}
-        </Typography>
-      </Box>
-      {section.fields.map(f => {
-        const fk = `${prefix}:${f.key}`;
+        // In an item the user added there are no defaults to go back to.
+        const inItem = { ...handlers, onReset: isDeletable ? undefined : onReset };
+        const itemPrefix = itemFullKey(arrayPrefix, index);
         return (
-          <FieldEditor
-            key={f.key}
-            field={f}
-            fullKey={fk}
-            draft={draft[fk] ?? ''}
-            onChange={onChange}
-            onReset={onReset ? () => onReset(buildFieldResetPatch(fk, f)) : undefined}
-            depth={depth}
-            searchQuery={searchQuery}
-          />
+          <Box key={index} role="group" aria-label={label}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: indent(depth), pr: 1.5, minHeight: 48, borderTop: 1, borderColor: 'divider' }}>
+              <Typography sx={{ flex: 1, fontSize: '0.875rem', fontWeight: 600 }}>{label}</Typography>
+              {!isDeletable && onReset && complexItemHasOverrides(array, arrayPrefix, index, draft) && (
+                <Tooltip title={t.resetItem}>
+                  <IconButton aria-label={`${t.resetItem}: ${label}`} onClick={() => onReset(buildComplexItemResetPatch(array, arrayPrefix, index, draft))}><RestoreIcon fontSize="small" /></IconButton>
+                </Tooltip>
+              )}
+              {remove}
+            </Box>
+            {item.fields.map(f => {
+              const fk = itemFieldFullKey(arrayPrefix, index, f.key);
+              return (
+                <FieldEditor
+                  key={f.key}
+                  field={serverItem ? f : { ...f, value: null }}
+                  fullKey={fk}
+                  draft={draft[fk] ?? ''}
+                  onChange={onChange}
+                  onReset={inItem.onReset && (() => inItem.onReset!(buildFieldResetPatch(fk, f)))}
+                  depth={depth + 1}
+                  searchQuery={searchQuery}
+                />
+              );
+            })}
+            {item.sections.map(sub => <SectionCard key={sub.key} section={sub} prefix={`${itemPrefix}:${sub.key}`} depth={depth + 1} {...inItem} searchQuery="" />)}
+            {item.arrays.map(nested => <ArrayCard key={nested.key} array={nested} arrayPrefix={`${itemPrefix}:${nested.key}`} depth={depth + 1} {...inItem} searchQuery="" />)}
+          </Box>
         );
       })}
-      {section.sections.map(sub => (
-        <NestedSectionInItem
-          key={sub.key}
-          section={sub}
-          prefix={`${prefix}:${sub.key}`}
-          draft={draft}
-          onChange={onChange}
-          onReset={onReset}
-          depth={depth + 1}
-          searchQuery={searchQuery}
-          isDark={isDark}
-        />
-      ))}
-    </Box>
+
+      <Box sx={{ pl: indent(depth), py: 1.25, borderTop: 1, borderColor: 'divider' }}>
+        <Button variant="outlined" color="inherit" startIcon={<AddIcon />} aria-label={`${t.addItem}: ${array.name}`} onClick={handleAdd}>{t.addItem}</Button>
+      </Box>
+    </Group>
   );
 };
 

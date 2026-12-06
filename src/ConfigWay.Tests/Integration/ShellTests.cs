@@ -7,7 +7,6 @@ using Xunit;
 
 namespace Kododo.ConfigWay.Tests.Integration;
 
-/// <summary>The editor runs in Way.Shell: the shell's page, the editor's module, and the shell's protection.</summary>
 public class ShellTests
 {
     private static async Task<(WebApplication App, HttpClient Client)> StartAsync(Action<RouteGroupBuilder>? decide)

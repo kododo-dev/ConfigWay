@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Kododo.ConfigWay.PostgreSQL.Tests.Integration;
 
-/// <summary>Feature flags kept in PostgreSQL: they survive a restart and reach other replicas.</summary>
 [Collection("PostgreSQL")]
 public class FeatureFlagsStoreTests(PostgreSqlFixture fixture) : IAsyncLifetime
 {

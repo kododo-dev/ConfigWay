@@ -7,14 +7,15 @@ interface SectionsContextValue {
   sections: Section[];
   loading: boolean;
   error: string | null;
-  reload: () => Promise<void>;
+  /** Resolves to false when the settings could not be loaded. */
+  reload: () => Promise<boolean>;
 }
 
 const SectionsContext = createContext<SectionsContextValue>({
   sections: [],
   loading: false,
   error: null,
-  reload: async () => {},
+  reload: async () => false,
 });
 
 export const SectionsProvider = ({ children }: { children: React.ReactNode }) => {
@@ -28,13 +29,16 @@ export const SectionsProvider = ({ children }: { children: React.ReactNode }) =>
       setLoading(true);
       setError(null);
       setSections(await fetchConfiguration(api));
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load');
+      return false;
     } finally {
       setLoading(false);
     }
   }, [api]);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { reload(); }, [reload]);
 
   return (
@@ -44,4 +48,5 @@ export const SectionsProvider = ({ children }: { children: React.ReactNode }) =>
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useSections = () => useContext(SectionsContext);

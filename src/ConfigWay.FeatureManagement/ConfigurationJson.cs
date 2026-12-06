@@ -88,13 +88,19 @@ internal static class ConfigurationJson
             }
             : null;
 
-    /// <summary>A number written as a number or as text, as configuration has it.</summary>
-    public static double? AsNumber(this JsonNode? node) =>
-        node is JsonValue value && value.GetValueKind() == JsonValueKind.Number
+    /// <summary>
+    /// A number written as a number or as text, as configuration has it; <c>null</c> for anything else, also for
+    /// NaN and infinity, which no filter accepts.
+    /// </summary>
+    public static double? AsNumber(this JsonNode? node)
+    {
+        var number = node is JsonValue value && value.GetValueKind() == JsonValueKind.Number
             ? value.GetValue<double>()
-            : double.TryParse(node.AsText(), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
-                ? number
-                : null;
+            : double.TryParse(node.AsText(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : (double?)null;
+        return double.IsFinite(number ?? 0) ? number : null;
+    }
 
     /// <summary>A boolean written as a boolean or as text, as configuration has it.</summary>
     public static bool? AsBool(this JsonNode? node) =>

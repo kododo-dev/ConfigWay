@@ -1,5 +1,7 @@
-using System.Globalization;
+using System.ComponentModel;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using Microsoft.FeatureManagement.FeatureFilters;
 
 namespace Kododo.ConfigWay.FeatureManagement;
 
@@ -27,8 +29,10 @@ internal static class KnownFilters
                 string.Equals(f[(f.LastIndexOf('.') + 1)..], name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// The parameters of a built-in filter in one shape: numbers as numbers, times in RFC 1123, empty parts left out.
-    /// Values that cannot be read are kept as they are, so that nothing is lost; other filters are copied.
+    /// The parameters of a built-in filter in one shape: numbers as numbers, empty parts left out. Times are kept as
+    /// written: their offset decides the time zone of a recurrence, and a time without one is the server's local
+    /// time, as feature management reads it. Values that cannot be read are kept as they are, so that nothing is
+    /// lost; other filters are copied.
     /// </summary>
     public static JsonObject? Normalize(string name, JsonObject? parameters) => Find(name) switch
     {
@@ -62,7 +66,7 @@ internal static class KnownFilters
             var text = parameters.Get(name).AsText();
             if (string.IsNullOrWhiteSpace(text))
                 continue;
-            result[name] = TryParseTime(text, out var time) ? time.ToString("r", CultureInfo.InvariantCulture) : text;
+            result[name] = text;
         }
 
         if (parameters.Get("Recurrence") is { } recurrence)
@@ -96,10 +100,11 @@ internal static class KnownFilters
 
     private static IEnumerable<string> ValidatePercentage(JsonObject? parameters)
     {
-        if (parameters.Get("Value").AsNumber() is not { } value)
+        var node = parameters.Get("Value");
+        if (node is null || string.IsNullOrWhiteSpace(node.AsText()))
             yield return "The percentage is required.";
-        else if (value is < 0 or > 100)
-            yield return "The percentage must be between 0 and 100.";
+        else if (node.AsNumber() is not (>= 0 and <= 100))
+            yield return "The percentage must be a number between 0 and 100.";
     }
 
     private static IEnumerable<string> ValidateTimeWindow(JsonObject? parameters)
@@ -123,6 +128,60 @@ internal static class KnownFilters
             yield return "The time window needs a start, an end or both.";
         else if (start >= end)
             yield return "The start must be before the end.";
+        else if (HasValues(parameters.Get("Recurrence")))
+        {
+            if (string.IsNullOrWhiteSpace(parameters.Get("Start").AsText()) ||
+                string.IsNullOrWhiteSpace(parameters.Get("End").AsText()))
+                yield return "A recurring time window needs both a start and an end.";
+            else if (start is not null && end is not null)
+            {
+                foreach (var error in ValidateRecurrence(parameters!))
+                    yield return error;
+            }
+        }
+    }
+
+    /// <summary>Whether a node holds any value; feature management sees an empty recurrence as none.</summary>
+    private static bool HasValues(JsonNode? node) => node switch
+    {
+        JsonObject obj  => obj.Any(p => HasValues(p.Value)),
+        JsonArray array => array.Any(HasValues),
+        JsonValue       => true,
+        _               => false,
+    };
+
+    /// <summary>
+    /// Checks the recurrence with the rules of feature management itself (the length of the window against the
+    /// interval, the days of the week, the range), so that a saved flag does not throw whenever it is checked.
+    /// </summary>
+    private static IEnumerable<string> ValidateRecurrence(JsonObject parameters)
+    {
+        var data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        ConfigurationJson.Flatten(NormalizeTimeWindow(parameters), "TimeWindow", data);
+        var section = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(data)
+            .Build()
+            .GetSection("TimeWindow");
+
+        string? error = null;
+        try
+        {
+            new TimeWindowFilter().BindParameters(section);
+        }
+        catch (ArgumentException ex)
+        {
+            var reason = ex.ParamName is null ? ex.Message : ex.Message.Replace($" (Parameter '{ex.ParamName}')", "");
+            error = ex.ParamName is null
+                ? $"The recurrence is not valid: {reason}"
+                : $"The recurrence is not valid ({ex.ParamName}): {reason}";
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = $"The recurrence is not valid: {ex.Message}";
+        }
+
+        if (error is not null)
+            yield return error;
     }
 
     private static IEnumerable<string> ValidateTargeting(JsonObject? parameters)
@@ -172,6 +231,23 @@ internal static class KnownFilters
     private static JsonArray Texts(JsonNode? node) =>
         new(node.Items().Select(i => (JsonNode?)JsonValue.Create(i.AsText() ?? string.Empty)).ToArray());
 
-    private static bool TryParseTime(string text, out DateTimeOffset time) =>
-        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out time);
+    /// <summary>
+    /// Reads a time as feature management does, with the converter the configuration binder uses: a time without an
+    /// offset is the server's local time.
+    /// </summary>
+    private static bool TryParseTime(string text, out DateTimeOffset time)
+    {
+        try
+        {
+            time = (DateTimeOffset)TimeConverter.ConvertFromInvariantString(text)!;
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or NotSupportedException)
+        {
+            time = default;
+            return false;
+        }
+    }
+
+    private static readonly TypeConverter TimeConverter = TypeDescriptor.GetConverter(typeof(DateTimeOffset));
 }

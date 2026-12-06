@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Kododo.ConfigWay.Tests.Integration;
 
-/// <summary>The extension points used by extension packages: providers, editor extensions and the reload interval.</summary>
 public class ExtensionTests
 {
     private static async Task<(WebApplication App, HttpClient Client)> StartAsync(Action<ConfigurationBuilder> configure)
@@ -143,6 +142,43 @@ public class ExtensionTests
         Assert.Equal(string.Empty, monitor.CurrentValue.Name);
     }
 
+    [Fact]
+    public void StoreUnavailableAtStartup_StopsTheStartByDefault()
+    {
+        var builder = WebApplication.CreateBuilder();
+
+        Assert.Throws<InvalidOperationException>(() => builder.AddConfigWay(x =>
+        {
+            x.AddOptions<SimpleOptions>("Simple");
+            x.Store = new UnavailableStore();
+        }));
+    }
+
+    [Fact]
+    public async Task StoreUnavailableAtStartup_WithAllowStartWithoutStore_LoadsTheOverridesOnceItAnswers()
+    {
+        var store = new UnavailableStore();
+        await store.Inner.SetAsync([new Setting("Simple:Name", "Bob")]);
+        var (app, _) = await StartAsync(x =>
+        {
+            x.Store = store;
+            x.AllowStartWithoutStore = true;
+            x.ReloadInterval = TimeSpan.FromMilliseconds(50);
+        });
+        await using var __ = app;
+        var monitor = app.Services.GetRequiredService<IOptionsMonitor<SimpleOptions>>();
+        Assert.Equal(string.Empty, monitor.CurrentValue.Name);
+
+        store.Available = true;
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (monitor.CurrentValue.Name != "Bob" && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+
+        Assert.Equal("Bob", monitor.CurrentValue.Name);
+        Assert.True(store.Initialized);
+    }
+
     private static async Task<T> PostAsync<T>(HttpClient client, string request)
     {
         var response = await client.PostAsJsonAsync($"/config/api/{request}", new { });
@@ -153,7 +189,6 @@ public class ExtensionTests
     private sealed record CapabilitiesBody(string[] Extensions);
 }
 
-/// <summary>A request of the test extension.</summary>
 internal record PingExtension(string Name) : IRequest<string>;
 
 internal sealed class PingExtensionHandler : IRequestHandler<PingExtension, string>
@@ -162,11 +197,51 @@ internal sealed class PingExtensionHandler : IRequestHandler<PingExtension, stri
         Task.FromResult($"pong {request.Name}");
 }
 
-/// <summary>Exposes the settings whose key starts with a store prefix under a configuration prefix.</summary>
 file sealed class PrefixProvider(string storePrefix, string configurationPrefix) : StoreConfigurationProvider
 {
     protected override IEnumerable<KeyValuePair<string, string?>> Select(IReadOnlyList<Setting> settings) =>
         settings
             .Where(s => s.Key.StartsWith(storePrefix, StringComparison.OrdinalIgnoreCase))
             .Select(s => new KeyValuePair<string, string?>(configurationPrefix + s.Key[storePrefix.Length..], s.Value));
+}
+
+/// <summary>A store that throws until it is made available, like a database that is down.</summary>
+file sealed class UnavailableStore : Core.Store.IStore
+{
+    public InMemoryStore Inner { get; } = new();
+
+    public volatile bool Available;
+
+    public bool Initialized { get; private set; }
+
+    public Task InitializeAsync(CancellationToken stoppingToken = default)
+    {
+        Check();
+        Initialized = true;
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<Setting>> GetAllAsync(CancellationToken stoppingToken = default)
+    {
+        Check();
+        return Inner.GetAllAsync(stoppingToken);
+    }
+
+    public Task SetAsync(IReadOnlyCollection<Setting> settings, CancellationToken stoppingToken = default)
+    {
+        Check();
+        return Inner.SetAsync(settings, stoppingToken);
+    }
+
+    public Task DeleteAsync(IReadOnlyCollection<string> keys, CancellationToken stoppingToken = default)
+    {
+        Check();
+        return Inner.DeleteAsync(keys, stoppingToken);
+    }
+
+    private void Check()
+    {
+        if (!Available)
+            throw new InvalidOperationException("The store is down.");
+    }
 }

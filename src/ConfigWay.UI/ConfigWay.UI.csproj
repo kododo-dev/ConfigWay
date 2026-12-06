@@ -48,7 +48,7 @@
 
     <PropertyGroup>
         <PackageId>Kododo.ConfigWay.UI</PackageId>
-        <Description>Embedded web UI for ConfigWay. Adds a React-based editor served directly from the host application, in Way.Shell — no separate deployment required.</Description>
+        <Description>Embedded web UI for ConfigWay. Adds a React-based editor served directly from the host application, in Way.Shell, with no separate deployment.</Description>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
         <RepositoryUrl>https://github.com/kododo-dev/ConfigWay</RepositoryUrl>
         <GeneratePackageOnBuild>true</GeneratePackageOnBuild>

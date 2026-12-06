@@ -15,7 +15,7 @@ public static class HostApplicationBuilderExtensions
     /// </summary>
     /// <param name="builder">The host application builder.</param>
     /// <param name="configure">
-    /// Optional delegate for configuring ConfigWay — registering option types,
+    /// Optional delegate for configuring ConfigWay: registering option types,
     /// choosing a persistence store, and enabling extension packages such as
     /// <c>ConfigWay.UI</c> or <c>ConfigWay.PostgreSQL</c>.
     /// </param>
@@ -35,8 +35,9 @@ public static class HostApplicationBuilderExtensions
         var configurationBuilder = new ConfigurationBuilder(builder);
         configure?.Invoke(configurationBuilder);
         var configuration = configurationBuilder.Build();
-        configuration.Store.InitializeAsync().GetAwaiter().GetResult();
-        var configurationProvider = new ConfigurationProvider(configuration, configurationBuilder.Providers);
+        var configurationProvider = new ConfigurationProvider(
+            configuration, configurationBuilder.Providers, configurationBuilder.AllowStartWithoutStore);
+        configurationProvider.Initialize();
         builder.Services.AddSingleton(configuration);
         builder.Services.AddSingleton(configurationProvider);
         builder.Services.AddSingleton<IConfigurationEditor>(x => configurationProvider);
@@ -54,6 +55,13 @@ public static class HostApplicationBuilderExtensions
 
             builder.Services.AddHostedService(x => new ReloadService(
                 configurationProvider, interval, x.GetRequiredService<ILogger<ReloadService>>()));
+        }
+        else if (configurationBuilder.AllowStartWithoutStore)
+        {
+            // Without a reload interval the store is only tried again until the overrides are loaded.
+            builder.Services.AddHostedService(x => new ReloadService(
+                configurationProvider, ReloadService.RetryInterval, x.GetRequiredService<ILogger<ReloadService>>(),
+                untilLoaded: true));
         }
     }
 }

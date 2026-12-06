@@ -1,19 +1,21 @@
+import { useId } from 'react';
 import Box from '@mui/material/Box';
-import Typography from '@mui/material/Typography';
-import InputBase from '@mui/material/InputBase';
-import Switch from '@mui/material/Switch';
-import Select from '@mui/material/Select';
-import MenuItem from '@mui/material/MenuItem';
-import Tooltip from '@mui/material/Tooltip';
 import IconButton from '@mui/material/IconButton';
-import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import RestoreIcon from '@mui/icons-material/Restore';
+import InputAdornment from '@mui/material/InputAdornment';
+import MenuItem from '@mui/material/MenuItem';
+import Switch from '@mui/material/Switch';
+import TextField from '@mui/material/TextField';
+import Tooltip from '@mui/material/Tooltip';
+import Typography from '@mui/material/Typography';
 import ClearIcon from '@mui/icons-material/Clear';
-import type { Field } from '../../api/api.model';
+import RestoreIcon from '@mui/icons-material/Restore';
+import UndoIcon from '@mui/icons-material/Undo';
+import { StatusTag, codeSx } from '@kododo-dev/way-shell';
+import type { EnumOption, Field } from '../../api/api.model';
 import { SENSITIVE_RESET, SENSITIVE_PENDING_RESET } from '../../utils/settings';
 import { useI18n } from '../../i18n/I18nContext';
-import { useTheme, alpha } from '@mui/material/styles';
 import Highlight from '../common/Highlight';
+import { indent } from './Group';
 
 interface FieldEditorProps {
   field: Field;
@@ -25,21 +27,27 @@ interface FieldEditorProps {
   searchQuery?: string;
 }
 
-const MONO = { fontFamily: "'IBM Plex Mono', monospace" };
+const DOTS = '●●●●●●●●';
+
+/** Configuration reads booleans in any case, e.g. "true" from an environment variable. */
+const isTrue = (value: string) => value.trim().toLowerCase() === 'true';
+
+/** The option a value stands for: its name in any case, or its number, as configuration reads enums. */
+const findOption = (options: EnumOption[], value: string): EnumOption | undefined => {
+  const text = value.trim();
+  if (!text) return undefined;
+  const lower = text.toLowerCase();
+  return options.find(o => o.value.toLowerCase() === lower)
+    ?? (/^[-+]?\d+$/.test(text) ? options.find(o => Number(o.number) === Number(text)) : undefined);
+};
 
 const FieldEditor = ({ field, fullKey, draft, onChange, onReset, depth = 0, searchQuery = '' }: FieldEditorProps) => {
   const { t } = useI18n();
-  const theme = useTheme();
-  const isDark = theme.palette.mode === 'dark';
-
-  const borderColor      = isDark ? '#2e2e2e' : '#ddd';
-  const borderHoverColor = isDark ? '#444'    : '#bbb';
-  const borderFocusColor = theme.palette.primary.main;
-  const inputBg          = isDark ? '#141414' : '#ffffff';
-
-  const isChanged = field.isSensitive
-    ? draft !== ((field.value !== null || field.hasOverride) ? SENSITIVE_RESET : '')
-    : draft !== (field.value ?? '');
+  const id = useId();
+  const original = field.isSensitive
+    ? (field.value !== null || field.hasOverride) ? SENSITIVE_RESET : ''
+    : field.value ?? '';
+  const isChanged = draft !== original;
 
   const isOverridden = onReset != null && (
     field.isSensitive
@@ -51,240 +59,125 @@ const FieldEditor = ({ field, fullKey, draft, onChange, onReset, depth = 0, sear
       : draft !== (field.defaultValue ?? '')
   );
 
+  const common = {
+    id,
+    fullWidth: true,
+    size: 'small' as const,
+    onChange: (e: { target: { value: string } }) => onChange(fullKey, e.target.value),
+    sx: { maxWidth: 520, '& .MuiInputBase-input': codeSx },
+  };
+
+  // An empty draft leaves the value to the default, e.g. in an item that is not saved yet.
+  const effective = draft !== '' ? draft : (field.defaultValue ?? '');
+
   const renderInput = () => {
     switch (field.type) {
       case 'Bool':
         return (
-          <Box sx={{ display: 'flex', alignItems: 'center', height: 36 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', flex: '1 1 200px', minHeight: 40 }}>
             <Switch
-              checked={draft === 'True'}
-              onChange={e => onChange(fullKey, e.target.checked ? 'True' : 'False')}
-              size="small"
+              id={id}
+              checked={isTrue(effective)}
+              // Switching back gives the saved text again, e.g. "true", so that it does not count as a change.
+              onChange={e => onChange(fullKey, original !== '' && e.target.checked === isTrue(original) ? original : e.target.checked ? 'True' : 'False')}
             />
-            <Typography sx={{ ...MONO, fontSize: '0.78rem', color: theme.palette.text.secondary, ml: 0.5 }}>
-              {draft === 'True' ? 'True' : 'False'}
-            </Typography>
+            <Typography sx={{ fontSize: '0.875rem' }}>{effective.trim() === '' ? t.notSet : isTrue(effective) ? t.boolOn : t.boolOff}</Typography>
           </Box>
         );
 
       case 'Number':
+        // Configuration reads numbers with a dot only; a typed comma becomes one.
         return (
-          <InputBase
+          <TextField
+            {...common}
             value={draft}
-            onChange={e => onChange(fullKey, e.target.value)}
+            onChange={e => onChange(fullKey, e.target.value.replace(/,/g, '.'))}
             placeholder={field.defaultValue || t.notSet}
-            inputProps={{ inputMode: 'numeric', pattern: '[0-9]*[.,]?[0-9]*' }}
-            fullWidth
-            sx={{
-              ...MONO,
-              fontSize: '0.78rem',
-              color: theme.palette.text.primary,
-              background: inputBg,
-              border: `1px solid ${borderColor}`,
-              borderRadius: '4px',
-              px: 1,
-              py: '6px',
-              lineHeight: 1.5,
-              transition: 'border-color 0.15s',
-              '&:hover': { borderColor: borderHoverColor },
-              '&.Mui-focused': { borderColor: borderFocusColor },
-              '& input': { ...MONO, fontSize: '0.78rem', p: 0 },
-              '& input::placeholder': {
-                color: isDark ? '#444' : '#bbb',
-                fontStyle: 'italic',
-                opacity: 1,
-              },
-            }}
+            slotProps={{ htmlInput: { inputMode: 'decimal' } }}
           />
         );
 
-      case 'Enum':
+      case 'Enum': {
+        const options = field.options ?? [];
+        const selected = findOption(options, effective);
+        // A value that matches no option is still shown, so that it can be seen and replaced.
+        const unknown = !selected && draft.trim() !== '' ? draft : null;
         return (
-          <Select
-            value={draft}
-            onChange={e => onChange(fullKey, e.target.value)}
-            displayEmpty
-            size="small"
-            fullWidth
-            sx={{
-              ...MONO,
-              fontSize: '0.78rem',
-              background: inputBg,
-              '& .MuiOutlinedInput-notchedOutline': { borderColor },
-              '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: borderHoverColor },
-              '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: borderFocusColor },
-              '& .MuiSelect-select': { ...MONO, fontSize: '0.78rem', py: '6px' },
-            }}
-          >
-            {(field.options ?? []).map(opt => (
-              <MenuItem key={opt.value} value={opt.value} sx={{ ...MONO, fontSize: '0.78rem' }}>
-                {opt.label}
-              </MenuItem>
-            ))}
-          </Select>
+          <TextField {...common} select value={selected?.value ?? unknown ?? ''} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-labelledby': `${id}-name` } } }}>
+            {unknown !== null && <MenuItem value={unknown} disabled>{unknown}</MenuItem>}
+            {options.map(opt => <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>)}
+          </TextField>
         );
+      }
 
       default:
         if (field.isSensitive) {
           const showClear = draft === SENSITIVE_RESET
             ? field.value !== null
             : (draft !== '' && draft !== SENSITIVE_PENDING_RESET);
-          const sensitivePlaceholder =
-            (draft === SENSITIVE_RESET        && field.value        !== null) ||
-            (draft === SENSITIVE_PENDING_RESET && field.defaultValue !== null)
-              ? '●●●●●●●●'
-              : t.notSet;
+          const hasValue =
+            (draft === SENSITIVE_RESET && field.value !== null) ||
+            (draft === SENSITIVE_PENDING_RESET && field.defaultValue !== null);
           return (
-            <InputBase
-              value={(draft === SENSITIVE_RESET || draft === SENSITIVE_PENDING_RESET) ? '' : draft}
-              onChange={e => onChange(fullKey, e.target.value)}
-              placeholder={sensitivePlaceholder}
+            <TextField
+              {...common}
               type="password"
-              fullWidth
-              endAdornment={showClear ? (
-                <IconButton
-                  size="small"
-                  onClick={() => onChange(fullKey, '')}
-                  tabIndex={-1}
-                  sx={{ color: isDark ? '#444' : '#bbb', p: '2px', mr: '-2px', '&:hover': { color: theme.palette.error.main } }}
-                >
-                  <ClearIcon sx={{ fontSize: 12 }} />
-                </IconButton>
-              ) : null}
-              sx={{
-                ...MONO,
-                fontSize: '0.78rem',
-                color: theme.palette.text.primary,
-                background: inputBg,
-                border: `1px solid ${borderColor}`,
-                borderRadius: '4px',
-                px: 1,
-                py: '6px',
-                lineHeight: 1.5,
-                transition: 'border-color 0.15s',
-                '&:hover': { borderColor: borderHoverColor },
-                '&.Mui-focused': { borderColor: borderFocusColor },
-                '& input': { ...MONO, fontSize: '0.78rem', p: 0 },
-                '& input::placeholder': {
-                  color: isDark ? '#444' : '#bbb',
-                  fontStyle: 'italic',
-                  opacity: 1,
+              value={(draft === SENSITIVE_RESET || draft === SENSITIVE_PENDING_RESET) ? '' : draft}
+              placeholder={hasValue ? DOTS : t.notSet}
+              slotProps={{
+                htmlInput: { autoComplete: 'new-password' },
+                input: {
+                  endAdornment: showClear ? (
+                    <InputAdornment position="end">
+                      <Tooltip title={t.clearValue}>
+                        <IconButton size="small" aria-label={`${t.clearValue}: ${field.name}`} onClick={() => onChange(fullKey, '')}>
+                          <ClearIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </InputAdornment>
+                  ) : undefined,
                 },
               }}
             />
           );
         }
-        return (
-          <InputBase
-            value={draft}
-            onChange={e => onChange(fullKey, e.target.value)}
-            placeholder={field.defaultValue || t.notSet}
-            fullWidth
-            multiline
-            minRows={1}
-            endAdornment={draft !== '' ? (
-              <IconButton
-                size="small"
-                onClick={() => onChange(fullKey, '')}
-                tabIndex={-1}
-                sx={{ color: isDark ? '#444' : '#bbb', p: '2px', mr: '-2px', alignSelf: 'flex-start', mt: '4px', '&:hover': { color: theme.palette.error.main } }}
-              >
-                <ClearIcon sx={{ fontSize: 12 }} />
-              </IconButton>
-            ) : null}
-            sx={{
-              ...MONO,
-              fontSize: '0.78rem',
-              color: theme.palette.text.primary,
-              alignItems: 'flex-start',
-              background: inputBg,
-              border: `1px solid ${borderColor}`,
-              borderRadius: '4px',
-              px: 1,
-              py: '6px',
-              lineHeight: 1.5,
-              transition: 'border-color 0.15s',
-              '&:hover': { borderColor: borderHoverColor },
-              '&.Mui-focused': { borderColor: borderFocusColor },
-              '& textarea': {
-                ...MONO,
-                fontSize: '0.78rem',
-                color: theme.palette.text.primary,
-                lineHeight: 1.5,
-                resize: 'none',
-                p: 0,
-              },
-              '& textarea::placeholder': {
-                color: isDark ? '#444' : '#bbb',
-                fontStyle: 'italic',
-                opacity: 1,
-              },
-            }}
-          />
-        );
+        return <TextField {...common} multiline value={draft} placeholder={field.defaultValue || t.notSet} />;
     }
   };
 
+  const before = field.isSensitive || !original ? null
+    : field.type === 'Bool' ? (isTrue(original) ? t.boolOn : t.boolOff)
+    : field.type === 'Enum' ? (findOption(field.options ?? [], original)?.label ?? original)
+    : original;
+
   return (
-    <Box sx={{
-      display: 'flex',
-      alignItems: 'flex-start',
-      gap: 2,
-      pl: 2 + depth * 2,
-      pr: 1.5,
-      py: 0.75,
-      borderBottom: `1px solid ${isDark ? '#1e1e1e' : '#f0f0f0'}`,
-      '&:last-child': { borderBottom: 'none' },
-      minHeight: 44,
-      boxShadow: isChanged ? `inset 2px 0 0 ${alpha(theme.palette.primary.main, 0.6)}` : 'none',
-      transition: 'box-shadow 0.15s',
-    }}>
-      {/* Field label */}
-      <Box sx={{ width: 180, flexShrink: 0, pt: '7px', display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
-        <Typography sx={{
-          ...MONO,
-          fontSize: '0.78rem',
-          color: theme.palette.text.secondary,
-          lineHeight: 1.4,
-          flex: 1,
-        }}>
-          <Highlight text={field.name} query={searchQuery} />
+    <Box
+      sx={{
+        display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(160px, 250px) minmax(0, 1fr)' }, columnGap: 2.5, rowGap: 0.75,
+        alignItems: 'start', pl: indent(depth), pr: 2, py: 1.25, borderTop: 1, borderColor: 'divider',
+      }}
+    >
+      <Box component="label" id={`${id}-name`} htmlFor={id} sx={{ minWidth: 0, pt: { md: 0.25 }, overflowWrap: 'anywhere' }}>
+        <Typography component="span" sx={{ display: 'block', fontSize: '0.875rem', fontWeight: 500 }}>
+          <Highlight text={field.name || `[${field.key}]`} query={searchQuery} />
         </Typography>
+        <Typography component="span" color="textSecondary" sx={{ ...codeSx, display: 'block', fontSize: '0.75rem' }}>{fullKey}</Typography>
+        {field.description && <Typography component="span" color="textSecondary" sx={{ display: 'block', mt: 0.25, fontSize: '0.8125rem' }}>{field.description}</Typography>}
+      </Box>
 
-        {field.description && (
-          <Tooltip title={field.description} placement="top" arrow>
-            <InfoOutlinedIcon sx={{
-              fontSize: 13,
-              color: isDark ? '#444' : '#ccc',
-              cursor: 'help',
-              mt: '1px',
-              flexShrink: 0,
-              '&:hover': { color: theme.palette.text.secondary },
-            }} />
-          </Tooltip>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ display: 'flex', flex: '1 1 220px', minWidth: 0 }}>{renderInput()}</Box>
+        {isChanged && (
+          <>
+            <StatusTag><Box component="span" title={before ?? undefined} sx={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>{before ? t.changedFrom(before) : t.changed}</Box></StatusTag>
+            <Tooltip title={t.undoChange}>
+              <IconButton aria-label={`${t.undoChange}: ${field.name || fullKey}`} onClick={() => onChange(fullKey, original)}><UndoIcon fontSize="small" /></IconButton>
+            </Tooltip>
+          </>
         )}
-      </Box>
-
-      {/* Field input */}
-      <Box sx={{ flex: 1, display: 'flex', alignItems: 'center' }}>
-        {renderInput()}
-      </Box>
-
-      {/* Reset button */}
-      <Box sx={{ display: 'flex', alignItems: 'center', height: 36, flexShrink: 0 }}>
         {isOverridden && (
-          <Tooltip title={t.resetField} placement="top" arrow>
-            <IconButton
-              size="small"
-              onClick={onReset}
-              sx={{
-                color: isDark ? '#555' : '#ccc',
-                p: '3px',
-                '&:hover': { color: theme.palette.warning.main },
-              }}
-            >
-              <RestoreIcon sx={{ fontSize: 14 }} />
-            </IconButton>
+          <Tooltip title={t.resetField}>
+            <IconButton aria-label={`${t.resetField}: ${field.name || fullKey}`} onClick={onReset}><RestoreIcon fontSize="small" /></IconButton>
           </Tooltip>
         )}
       </Box>

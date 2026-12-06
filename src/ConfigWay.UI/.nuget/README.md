@@ -1,6 +1,6 @@
 # Kododo.ConfigWay.UI
 
-Embedded web UI for [Kododo.ConfigWay](https://www.nuget.org/packages/Kododo.ConfigWay) — view and edit `IOptions<T>` at runtime through a browser.
+Embedded web UI for [Kododo.ConfigWay](https://www.nuget.org/packages/Kododo.ConfigWay). View and edit `IOptions<T>` at runtime through a browser.
 
 ## Install
 
@@ -44,15 +44,14 @@ The editor runs in [Kododo.Way.Shell](https://www.nuget.org/packages/Kododo.Way.
 
 ## Features
 
-- All registered sections in one view, or individual section pages via sidebar
-- Nested option objects rendered as collapsible subsections with depth-based visual hierarchy
-- Collection properties (`T[]`, `List<T>`, …) rendered as collapsible array editors with add and remove buttons; items that come from lower config layers (appsettings.json, env vars) are non-deletable
-- Save / Discard in the page header — active only when changes are pending
-- Validation errors shown in the sticky header
-- Search across section names, field names and values with inline highlighting
+- All registered sections in one view, or a page per section from the side menu, where the sections form a tree (`Mail:Smtp` is listed under `Mail`, nested objects under their section)
+- Nested option objects rendered as collapsible subsections
+- Collection properties (`T[]`, `List<T>`, ...) rendered as collapsible array editors with add and remove buttons; items that come from lower config layers (appsettings.json, env vars) are non-deletable
+- Edits kept across pages and saved together from a bar that shows the number of unsaved changes, with Save and Discard
+- Validation errors shown above the settings
+- Search across section names, field names and values with inline highlighting; it also narrows the side menu
 - Field type-aware controls: text input for `string`, toggle switch for `bool`, numeric input for numeric types, dropdown for `enum`
-- Dark / light theme, persisted to `localStorage`
-- Language follows browser preference (English and Polish)
+- Theme and language (English and Polish) from Way.Shell
 - Feature flags view with [Kododo.ConfigWay.FeatureManagement](https://www.nuget.org/packages/Kododo.ConfigWay.FeatureManagement): switches, percentage, time window and targeting forms, a check for a user
 
 ## Links

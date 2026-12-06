@@ -12,7 +12,6 @@ using Xunit;
 
 namespace Kododo.ConfigWay.SqlServer.Tests.Integration;
 
-/// <summary>Feature flags kept in SQL Server: they survive a restart and reach other replicas.</summary>
 [Collection("SqlServer")]
 public class FeatureFlagsStoreTests(SqlServerFixture fixture) : IAsyncLifetime
 {
