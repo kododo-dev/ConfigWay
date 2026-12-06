@@ -26,8 +26,8 @@
     <PackageVersion Include="Microsoft.Data.SqlClient" Version="8.0.0" />
 
     <!-- ConfigWay.UI -->
-    <PackageVersion Include="Kododo.Reiho.AspNetCore" Version="3.0.0" />
-    <PackageVersion Include="Kododo.Way.Shell" Version="3.0.0" />
+    <PackageVersion Include="Kododo.Reiho.AspNetCore" Version="4.0.0-preview.1" />
+    <PackageVersion Include="Kododo.Way.Shell" Version="4.0.0-preview.1" />
 
     <!-- ConfigWay.FeatureManagement -->
     <PackageVersion Include="Microsoft.FeatureManagement" Version="4.8.0" />

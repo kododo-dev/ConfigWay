@@ -237,6 +237,83 @@ public class ConfigurationProviderTests
         Assert.False(await provider.ReloadIfChangedAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public void Initialize_StoreUnavailable_ThrowsByDefault()
+    {
+        var store = Substitute.For<IStore>();
+        store.InitializeAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new TimeoutException()));
+        var provider = CreateProvider(store, new CoreOptions("Simple", typeof(SimpleOptions)));
+
+        Assert.Throws<TimeoutException>(provider.Initialize);
+    }
+
+    [Fact]
+    public void Load_StoreUnavailable_ThrowsByDefault()
+    {
+        var store = Substitute.For<IStore>();
+        store.GetAllAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<IReadOnlyList<Setting>>(new TimeoutException()));
+        var provider = CreateProvider(store, new CoreOptions("Simple", typeof(SimpleOptions)));
+
+        Assert.Throws<TimeoutException>(provider.Load);
+    }
+
+    [Fact]
+    public async Task AllowStartWithoutStore_StartsEmptyAndLoadsOnceTheStoreAnswers()
+    {
+        var store = Substitute.For<IStore>();
+        store.InitializeAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new TimeoutException()));
+        var provider = new ConfigurationProvider(
+            new Configuration(store, [new CoreOptions("Simple", typeof(SimpleOptions))]), [], allowStartWithoutStore: true);
+
+        provider.Initialize();
+        provider.Load();
+
+        Assert.IsType<TimeoutException>(provider.StartupError);
+        Assert.False(provider.IsStoreLoaded);
+        Assert.False(provider.TryGet("Simple:Name", out _));
+        await store.DidNotReceive().GetAllAsync(Arg.Any<CancellationToken>());
+
+        // Still down: the check fails and the provider stays empty.
+        await Assert.ThrowsAsync<TimeoutException>(() => provider.ReloadIfChangedAsync(CancellationToken.None));
+
+        store.InitializeAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        store.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
+
+        // An empty store is loaded too, so that the provider knows it has the store.
+        Assert.True(await provider.ReloadIfChangedAsync(CancellationToken.None));
+        Assert.True(provider.IsStoreLoaded);
+
+        store.GetAllAsync(Arg.Any<CancellationToken>()).Returns([new Setting("Simple:Name", "Alice")]);
+        Assert.True(await provider.ReloadIfChangedAsync(CancellationToken.None));
+        Assert.True(provider.TryGet("Simple:Name", out var name));
+        Assert.Equal("Alice", name);
+        // At startup, at the failed check and at the first good one; not again once it worked.
+        await store.Received(3).InitializeAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AllowStartWithoutStore_ReadFailsAtStartup_StartsEmpty()
+    {
+        var store = Substitute.For<IStore>();
+        store.GetAllAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException<IReadOnlyList<Setting>>(new TimeoutException()));
+        var provider = new ConfigurationProvider(
+            new Configuration(store, [new CoreOptions("Simple", typeof(SimpleOptions))]), [], allowStartWithoutStore: true);
+
+        provider.Initialize();
+        provider.Load();
+
+        Assert.IsType<TimeoutException>(provider.StartupError);
+        Assert.False(provider.TryGet("Simple:Name", out _));
+
+        store.GetAllAsync(Arg.Any<CancellationToken>()).Returns([new Setting("Simple:Name", "Alice")]);
+        await ((IConfigurationEditor)provider).ReloadAllAsync(CancellationToken.None);
+
+        Assert.True(provider.TryGet("Simple:Name", out var name));
+        Assert.Equal("Alice", name);
+        // The initialization succeeded, so it is not repeated.
+        await store.Received(1).InitializeAsync(Arg.Any<CancellationToken>());
+    }
+
     private static ConfigurationProvider CreateProvider(IStore store, params CoreOptions[] options) =>
         CreateProvider(store, [], options);
 
@@ -250,7 +327,6 @@ public class ConfigurationProviderTests
     }
 }
 
-/// <summary>Exposes the settings whose key starts with a prefix, without the prefix.</summary>
 file sealed class PrefixProvider(string prefix) : StoreConfigurationProvider
 {
     protected override IEnumerable<KeyValuePair<string, string?>> Select(IReadOnlyList<Setting> settings) =>

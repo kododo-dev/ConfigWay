@@ -2,16 +2,14 @@ import { useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import CircularProgress from '@mui/material/CircularProgress';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useShell } from '@kododo-dev/way-shell';
+import { StatusTag, useShell } from '@kododo-dev/way-shell';
 import { ApiError } from '../../api/api';
 import { evaluateFlag } from '../../api/flags';
 import type { FlagEvaluation } from '../../api/flags';
 import { useI18n } from '../../i18n/I18nContext';
-import Panel, { MONO } from './Panel';
+import Panel, { HINT } from './Panel';
 
 interface FlagCheckProps {
   flagId: string;
@@ -57,7 +55,7 @@ const FlagCheck = ({ flagId, hasChanges }: FlagCheckProps) => {
 
   return (
     <Panel title={t.checkTitle}>
-      <Typography sx={{ ...MONO, fontSize: '0.72rem', color: 'text.secondary' }}>{t.checkSavedOnly}</Typography>
+      <Typography sx={HINT}>{t.checkSavedOnly}</Typography>
       <Box
         component="form"
         onSubmit={e => { e.preventDefault(); run(); }}
@@ -74,26 +72,19 @@ const FlagCheck = ({ flagId, hasChanges }: FlagCheckProps) => {
         <Button
           type="submit"
           variant="outlined"
-          size="small"
+          color="inherit"
           disabled={running || hasChanges}
-          startIcon={running ? <CircularProgress size={11} sx={{ color: 'inherit' }} /> : undefined}
-          sx={{ ...MONO, fontSize: '0.72rem', textTransform: 'none' }}
         >
           {t.checkRun}
         </Button>
       </Box>
       {result && (
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }} data-testid="flag-check-result">
-          <Chip
-            size="small"
-            color={result.enabled ? 'success' : 'default'}
-            variant={result.enabled ? 'filled' : 'outlined'}
-            label={result.enabled ? t.checkOn : t.checkOff}
-          />
-          {result.variant && <Chip size="small" variant="outlined" label={t.checkVariant(result.variant)} />}
+          <StatusTag>{result.enabled ? t.checkOn : t.checkOff}</StatusTag>
+          {result.variant && <StatusTag>{t.checkVariant(result.variant)}</StatusTag>}
         </Box>
       )}
-      {error && <Alert severity="error" sx={{ fontSize: '0.75rem' }}>{error}</Alert>}
+      {error && <Alert severity="error">{error}</Alert>}
     </Panel>
   );
 };

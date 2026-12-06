@@ -6,6 +6,8 @@ internal record ArrayItem(
     string? Value,
     string? DefaultValue,
     FieldType? Type,
+    bool IsSensitive,
+    bool HasOverride,
     EnumOption[]? Options,
     Field[] Fields,
     Section[] Sections,

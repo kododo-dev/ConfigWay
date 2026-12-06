@@ -145,6 +145,41 @@ public class StoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Update_DeletesAndSetsInOneCall()
+    {
+        await _store.SetAsync([new Setting("A", "1"), new Setting("B", "2")]);
+
+        await _store.UpdateAsync([new Setting("B", "3"), new Setting("C", "4")], ["A", "B"]);
+
+        var result = await _store.GetAllAsync();
+        Assert.Equivalent(new[] { "B=3", "C=4" }, result.Select(s => $"{s.Key}={s.Value}"), strict: true);
+    }
+
+    [Fact]
+    public async Task Update_WhenASettingFails_KeepsTheDeletedKeys()
+    {
+        await _store.SetAsync([new Setting("Kept", "before")]);
+
+        // A setting without a key fails after the delete has run, inside the same transaction.
+        var act = async () => await _store.UpdateAsync([new Setting(null!, "x")], ["Kept"]);
+        await Assert.ThrowsAnyAsync<Exception>(act);
+
+        var result = await _store.GetAllAsync();
+        Assert.Single(result, s => s.Key == "Kept" && s.Value == "before");
+    }
+
+    [Fact]
+    public async Task Update_OnlyDeletes()
+    {
+        await _store.SetAsync([new Setting("A", "1"), new Setting("B", "2")]);
+
+        await _store.UpdateAsync([], ["A"]);
+
+        var result = await _store.GetAllAsync();
+        Assert.Single(result, s => s.Key == "B");
+    }
+
+    [Fact]
     public async Task Set_DataPersistedAcrossStoreInstances()
     {
         await _store.SetAsync([new Setting("Persistent", "data")]);

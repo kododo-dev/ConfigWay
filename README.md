@@ -37,7 +37,7 @@ ConfigWay requires .NET 10 or later.
 ```bash
 dotnet add package Kododo.ConfigWay
 dotnet add package Kododo.ConfigWay.UI
-dotnet add package Kododo.ConfigWay.PostgreSQL  # or Kododo.ConfigWay.SqlServer — optional, for persistence
+dotnet add package Kododo.ConfigWay.PostgreSQL  # or Kododo.ConfigWay.SqlServer, optional, for persistence
 ```
 
 ```csharp
@@ -56,14 +56,16 @@ app.UseConfigWay(); // mounts UI at /config
 ## Registering options
 
 ```csharp
-// Section name inferred from type — "Options" suffix stripped
-x.AddOptions<EmailOptions>();   // -> "Email"
+// Section name from the type without the "Options" suffix: "Email"
+x.AddOptions<EmailOptions>();
 
 // Override explicitly
 x.AddOptions<EmailOptions>("Mail");
 ```
 
 Nested types are supported and rendered as collapsible subsections in the UI.
+
+The side menu shows the sections as a tree. A section name with a colon, e.g. `Integrations:Storage`, is listed under `Integrations`, and the nested objects of a section get their own pages. Edits are kept while you move between pages and saved together.
 
 ## Supported field types
 
@@ -142,10 +144,10 @@ public class SmtpCredentials
 
 Sensitive fields behave as follows:
 
-- The input renders as a password field (`*****`). A placeholder indicates whether a value is currently stored.
-- The real value is never returned by the API. When a value is stored, the API returns `"***"`. When nothing is stored, it returns `null`.
-- Submitting an empty value is treated as "no change". To remove a stored sensitive value, use the reset button.
-- The reset button appears when a sensitive value is stored. Resetting deletes the stored value and lets the underlying configuration layer (appsettings.json, environment variable) take effect again without a restart.
+- The input renders as a password field. A placeholder of dots shows that a value is set.
+- The real value is never returned by the API. When a value is set, the API returns `"***"`. When nothing is set, it returns `null`.
+- Leaving the field untouched keeps the current value. The clear button next to the field stores the setting without a value: the property keeps the default from the options class, and appsettings.json or environment variables no longer apply. Use reset to go back to them.
+- The reset button appears when ConfigWay stores a value for the field. Resetting deletes it and lets the underlying configuration layer (appsettings.json, environment variable) take effect again without a restart.
 - Sensitive values are masked in the UI and the API only. The store keeps them as plain text, so restrict access to the database accordingly.
 
 ## Customizing UI labels and descriptions
@@ -171,7 +173,7 @@ public class EmailOptions
 
 `Name` overrides the label shown next to the field or in the section header. When omitted, the property name is used as-is.
 
-`Description` renders a small info icon next to the label. Hovering over it shows the description as a tooltip. Works on both fields and sections.
+`Description` is shown as a short text under the label. Works on both fields and sections.
 
 `[Display]` on enum members controls the label shown in the dropdown. The underlying member name is still used as the stored value.
 
@@ -200,6 +202,8 @@ builder.Services.AddSingleton<IValidateOptions<EmailOptions>, EmailOptionsValida
 ```
 
 Errors are shown in the UI and saving is blocked until they are resolved.
+
+The save endpoint of the editor's API checks every value, array items included, against the type of its property and runs the validators on the options as they will be bound after the save. It answers `400` with the errors and stores nothing when a value does not convert, a validator fails, or a key does not belong to the registered options. Keys under `feature_management` are refused too: flags are saved through the flag endpoints, which check them on their own.
 
 ## Feature flags
 
@@ -285,6 +289,20 @@ builder.AddConfigWay(x =>
 
 Every 30 seconds each replica reads the store and reloads only when a setting was added, changed or removed, so the other replicas get a change within one interval. Without `ReloadInterval` they keep their values until a restart.
 
+## Store unavailable at startup
+
+By default ConfigWay reads the store while the app starts, and the app does not start when the database cannot be reached. If the app should rather start without the overrides, allow it:
+
+```csharp
+builder.AddConfigWay(x =>
+{
+    x.UsePostgreSql(connectionString);
+    x.AllowStartWithoutStore = true;
+});
+```
+
+The app then starts with the values from the other configuration sources and logs a warning. ConfigWay tries the store again every `ReloadInterval`, or every 30 seconds when it is not set, and loads the overrides once the store answers. Until then the options may differ from what was saved in ConfigWay, so enable it only when that is safe.
+
 ## Limitations
 
 - Without `ReloadInterval`, changes are reloaded only in the instance that saved them (see [Several replicas](#several-replicas)).
@@ -292,7 +310,7 @@ Every 30 seconds each replica reads the store and reloads only when a setting wa
 
 ## Custom store
 
-You can replace the built-in in-memory store with any backend by implementing `IStore` from `Kododo.ConfigWay.Core`:
+You can replace the built-in in-memory store with any backend by implementing `IStore` from `Kododo.ConfigWay.Core`. A save from the editor calls `UpdateAsync`, which deletes and writes in one go; its default implementation calls `DeleteAsync` and then `SetAsync`, so override it to make the save atomic, e.g. in one database transaction:
 
 ```csharp
 builder.AddConfigWay(x =>

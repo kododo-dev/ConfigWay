@@ -49,7 +49,7 @@ async function open(options = {}) {
 
 const flagsLoaded = (page) => page.waitForResponse((r) => r.url().endsWith('/config/api/GetFeatureFlags'));
 const save = async (page) => {
-  await Promise.all([flagsLoaded(page), page.getByRole('button', { name: 'Save' }).click()]);
+  await Promise.all([flagsLoaded(page), page.getByRole('button', { name: 'Save', exact: true }).click()]);
 };
 const openFlag = async (page, id) => {
   await page.goto(`${base}/config/#/flag/${encodeURIComponent(id)}`);
@@ -87,13 +87,13 @@ await resetAll();
   await page.waitForURL(/#\/flags$/, { timeout: 5000 }).catch(() => {});
   record('unknown flag goes to the list', page.url().endsWith('#/flags'), page.url());
 
-  await page.getByPlaceholder('Search flags…').fill('check');
+  await page.getByPlaceholder('Search flags').fill('check');
   const rows = page.locator('[data-testid^="flag-row-"]');
   await gone(page.getByTestId('flag-row-BetaBanner'));
   record('search by id', (await rows.count()) === 1 && await visible(page.getByTestId('flag-row-NewCheckout')), String(await rows.count()));
-  await page.getByPlaceholder('Search flags…').fill('festive');
+  await page.getByPlaceholder('Search flags').fill('festive');
   record('search by description', await visible(page.getByTestId('flag-row-HolidayTheme')) && (await rows.count()) === 1);
-  await page.getByPlaceholder('Search flags…').fill('');
+  await page.getByPlaceholder('Search flags').fill('');
 
   record('navigation: no errors', errors.length === 0, errors.join(' | '));
   await context.close();
@@ -129,7 +129,7 @@ await resetAll();
   record('time window: open end', open_.End === undefined && (await home('HolidayTheme'))?.on === true, JSON.stringify(open_));
 
   await page.getByLabel('Start').fill('');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   record('time window: needs a start or an end', await visible(page.getByText('The time window needs a start, an end or both.')));
 
   await api('ResetFeatureFlag', { id: 'HolidayTheme' });
@@ -174,7 +174,7 @@ await resetAll();
   await openFlag(page, 'BetaBanner');
 
   await page.getByRole('button', { name: 'Add condition' }).click();
-  await page.getByRole('menuitem', { name: 'Targeting' }).click();
+  await page.getByRole('menuitem', { name: 'Chosen people' }).click();
   await addChip(page, 'Users', 'bob');
   await page.getByRole('button', { name: 'Add condition' }).click();
   await page.getByRole('menuitem', { name: 'Time window' }).click();
@@ -214,9 +214,9 @@ await resetAll();
   record('custom filter: warns about an unregistered filter', await visible(page.getByText('has not registered a filter with this name')));
   await page.getByLabel('Parameters (JSON)').fill('{ "Allowed": [');
   record('custom filter: invalid JSON blocks the save',
-    await visible(page.getByText('Not a valid JSON object.')) && await page.getByRole('button', { name: 'Save' }).isDisabled());
+    await visible(page.getByText('Not a valid JSON object.')) && await page.getByRole('button', { name: 'Save', exact: true }).isDisabled());
   await page.getByLabel('Parameters (JSON)').fill('{ "Allowed": ["Edge"] }');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   record('custom filter: unregistered filter refused on the condition', await visible(page.getByText("has not registered a filter named 'Acme.Browser'")));
   record('custom filter: nothing saved', (await flagItem(id)) === undefined);
 
@@ -232,10 +232,10 @@ await resetAll();
 
   await page.goto(`${base}/config/#/flags/new`);
   await page.getByTestId('flag-id').fill('betabanner');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   record('duplicate id ignoring case', await visible(page.getByText("A flag named 'betabanner' already exists.")));
   await page.getByTestId('flag-id').fill('Bad:Id');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   record('id with a colon', await visible(page.getByText("The id cannot contain ':'.")));
 
   await api('ResetFeatureFlag', { id });
@@ -253,7 +253,7 @@ await resetAll();
   await page.getByRole('button', { name: 'Discard' }).click();
   record('discard', !(await page.getByLabel('Enabled').isChecked())
     && (await page.getByLabel('Description').inputValue()) === 'Short-circuits the site into a maintenance page.'
-    && await page.getByRole('button', { name: 'Save' }).isDisabled());
+    && await page.getByRole('button', { name: 'Save', exact: true }).isDisabled());
 
   await page.goto(`${base}/config/#/flags`);
   await Promise.all([flagsLoaded(page), page.getByRole('switch', { name: 'ReadOnlyMode' }).click()]);
@@ -291,13 +291,13 @@ await resetAll();
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/config/api/UpdateConfiguration')),
     page.waitForResponse((r) => r.url().endsWith('/config/api/GetConfiguration')),
-    page.getByRole('button', { name: 'Save' }).click(),
+    page.getByRole('button', { name: 'Save', exact: true }).click(),
   ]);
   record('settings save keeps the flag overrides', (await home('BetaBanner'))?.on === false && (await flagItem('BetaBanner')).hasOverride);
   await field.fill('Acme Corp');
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/config/api/GetConfiguration')),
-    page.getByRole('button', { name: 'Save' }).click(),
+    page.getByRole('button', { name: 'Save', exact: true }).click(),
   ]);
 
   await api('ResetFeatureFlag', { id: 'BetaBanner' });
@@ -324,7 +324,7 @@ await resetAll();
   await page.goto(`${base}/config/#/flags`);
   record('polish: list', await visible(page.getByRole('heading', { name: 'Flagi funkcji' })) && await visible(page.getByRole('button', { name: 'Nowa flaga' })));
   await page.getByTestId('flag-row-NewCheckout').click();
-  record('polish: editor', await visible(page.getByText('Targetowanie')) && await visible(page.getByText('Sprawdź dla użytkownika')));
+  record('polish: editor', await visible(page.getByText('Wybrane osoby')) && await visible(page.getByText('Sprawdź dla użytkownika')));
   record('polish: no errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -332,6 +332,6 @@ await resetAll();
 await resetAll();
 await browser.close();
 const failed = results.filter((r) => !r.ok);
-for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? ` — ${r.detail}` : ''}`);
+for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? ` (${r.detail})` : ''}`);
 console.log(`\n${which} ${base}: ${results.length - failed.length}/${results.length} ok`);
 process.exit(failed.length ? 1 : 0);

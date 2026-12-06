@@ -89,11 +89,17 @@ public class ConfigurationApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetConfiguration_InitialValues_AreNull()
+    public async Task GetConfiguration_InitialValues_AreTheClassDefaults()
     {
         var sections = await FetchSections();
 
-        Assert.All(sections.SelectMany(s => s.Fields), f => Assert.Null(f.Value));
+        var typed = sections.Single(s => s.Key == "Typed").Fields;
+        Assert.Equal("False", typed.Single(f => f.Key == "Enabled").Value);
+        Assert.Equal("0", typed.Single(f => f.Key == "Count").Value);
+        Assert.Equal("Low", typed.Single(f => f.Key == "Level").Value);
+        Assert.Null(typed.Single(f => f.Key == "Optional").Value);
+        Assert.All(sections.SelectMany(s => s.Fields).Where(f => f.Type == "String"), f => Assert.Null(f.Value));
+        Assert.All(sections.SelectMany(s => s.Fields), f => Assert.False(f.HasOverride));
     }
 
     [Fact]

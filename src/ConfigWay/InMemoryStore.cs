@@ -1,12 +1,13 @@
-﻿using System.Collections.Concurrent;
-using Kododo.ConfigWay.Core.Model;
+﻿using Kododo.ConfigWay.Core.Model;
 using Kododo.ConfigWay.Core.Store;
 
 namespace Kododo.ConfigWay;
 
 internal sealed class InMemoryStore : IStore
 {
-    private readonly ConcurrentDictionary<string, Setting> _settings = new(StringComparer.OrdinalIgnoreCase);
+    // One lock for reads and writes, so that an update is seen whole or not at all.
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, Setting> _settings = new(StringComparer.OrdinalIgnoreCase);
 
     public Task InitializeAsync(CancellationToken stoppingToken = default)
     {
@@ -15,21 +16,29 @@ internal sealed class InMemoryStore : IStore
 
     public Task<IReadOnlyList<Setting>> GetAllAsync(CancellationToken stoppingToken = default)
     {
-        return Task.FromResult<IReadOnlyList<Setting>>(_settings.Values.ToList());
+        lock (_lock)
+            return Task.FromResult<IReadOnlyList<Setting>>(_settings.Values.ToList());
     }
 
-    public Task SetAsync(IReadOnlyCollection<Setting> settings, CancellationToken stoppingToken = default)
-    {
-        foreach (var setting in settings)
-            _settings[setting.Key] = setting;
+    public Task SetAsync(IReadOnlyCollection<Setting> settings, CancellationToken stoppingToken = default) =>
+        UpdateAsync(settings, [], stoppingToken);
 
-        return Task.CompletedTask;
-    }
+    public Task DeleteAsync(IReadOnlyCollection<string> keys, CancellationToken stoppingToken = default) =>
+        UpdateAsync([], keys, stoppingToken);
 
-    public Task DeleteAsync(IReadOnlyCollection<string> keys, CancellationToken stoppingToken = default)
+    public Task UpdateAsync(
+        IReadOnlyCollection<Setting> settings,
+        IReadOnlyCollection<string> keysToDelete,
+        CancellationToken stoppingToken = default)
     {
-        foreach (var key in keys)
-            _settings.TryRemove(key, out _);
+        lock (_lock)
+        {
+            foreach (var key in keysToDelete)
+                _settings.Remove(key);
+
+            foreach (var setting in settings)
+                _settings[setting.Key] = setting;
+        }
 
         return Task.CompletedTask;
     }

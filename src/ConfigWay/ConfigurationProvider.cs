@@ -25,19 +25,62 @@ public interface IConfigurationEditor
 
 internal sealed class ConfigurationProvider(
     Configuration configuration,
-    IReadOnlyList<StoreConfigurationProvider>? extensions = null)
+    IReadOnlyList<StoreConfigurationProvider>? extensions = null,
+    bool allowStartWithoutStore = false)
     : StoreConfigurationProvider, IConfigurationEditor
 {
-    private readonly HashSet<string> _exactKeys     = BuildExactKeys(configuration);
-    private readonly HashSet<string> _arrayPrefixes = BuildArrayPrefixes(configuration);
+    private readonly OptionKeys _keys = new(configuration.Options);
     private readonly IReadOnlyList<StoreConfigurationProvider> _extensions = extensions ?? [];
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
     private Dictionary<string, string?> _loaded = new(StringComparer.Ordinal);
+    // False only when the initialization failed at startup; the store is then initialized before it is next read.
+    private volatile bool _initialized = true;
+    private volatile bool _storeLoaded;
+
+    /// <summary>
+    /// Why the store could not be initialized or read at startup, when
+    /// <see cref="ConfigurationBuilder.AllowStartWithoutStore"/> let the application start without it.
+    /// </summary>
+    internal Exception? StartupError { get; private set; }
+
+    /// <summary>Whether the overrides have been read from the store at least once.</summary>
+    internal bool IsStoreLoaded => _storeLoaded;
+
+    /// <summary>Initializes the store; called once at startup, before the provider is added to the configuration.</summary>
+    internal void Initialize()
+    {
+        try
+        {
+            configuration.Store.InitializeAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (allowStartWithoutStore)
+        {
+            _initialized = false;
+            StartupError = ex;
+        }
+    }
 
     public override void Load()
     {
-        var settings = configuration.Store.GetAllAsync().GetAwaiter().GetResult();
-        Apply(settings, notify: false);
+        // Once the store has failed at startup, trying again here would hold up the start for every load;
+        // the ReloadService tries again in the background.
+        if (StartupError is not null && !_storeLoaded)
+        {
+            Apply([], notify: false);
+            return;
+        }
+
+        try
+        {
+            var settings = configuration.Store.GetAllAsync().GetAwaiter().GetResult();
+            Apply(settings, notify: false);
+            _storeLoaded = true;
+        }
+        catch (Exception ex) when (allowStartWithoutStore && !_storeLoaded)
+        {
+            StartupError = ex;
+            Apply([], notify: false);
+        }
     }
 
     async Task IConfigurationEditor.ReloadAllAsync(CancellationToken stoppingToken)
@@ -45,7 +88,7 @@ internal sealed class ConfigurationProvider(
         await _reloadLock.WaitAsync(stoppingToken);
         try
         {
-            var settings = await configuration.Store.GetAllAsync(stoppingToken);
+            var settings = await ReadStoreAsync(stoppingToken);
             Apply(settings, notify: true);
         }
         finally
@@ -64,8 +107,9 @@ internal sealed class ConfigurationProvider(
         await _reloadLock.WaitAsync(stoppingToken);
         try
         {
-            var settings = await configuration.Store.GetAllAsync(stoppingToken);
-            if (!HasChanged(settings))
+            var wasLoaded = _storeLoaded;
+            var settings = await ReadStoreAsync(stoppingToken);
+            if (wasLoaded && !HasChanged(settings))
                 return false;
 
             Apply(settings, notify: true);
@@ -77,9 +121,23 @@ internal sealed class ConfigurationProvider(
         }
     }
 
+    /// <summary>Reads the store, initializing it first when that failed at startup.</summary>
+    private async Task<IReadOnlyList<Setting>> ReadStoreAsync(CancellationToken stoppingToken)
+    {
+        if (!_initialized)
+        {
+            await configuration.Store.InitializeAsync(stoppingToken);
+            _initialized = true;
+        }
+
+        var settings = await configuration.Store.GetAllAsync(stoppingToken);
+        _storeLoaded = true;
+        return settings;
+    }
+
     protected override IEnumerable<KeyValuePair<string, string?>> Select(IReadOnlyList<Setting> settings) =>
         settings
-            .Where(s => IsAllowedKey(s.Key))
+            .Where(s => _keys.Contains(s.Key))
             .Select(s => new KeyValuePair<string, string?>(s.Key, s.Value));
 
     private void Apply(IReadOnlyList<Setting> settings, bool notify)
@@ -111,53 +169,5 @@ internal sealed class ConfigurationProvider(
         foreach (var setting in settings)
             snapshot[setting.Key] = setting.Value;
         return snapshot;
-    }
-
-    private bool IsAllowedKey(string key) =>
-        _exactKeys.Contains(key) ||
-        _arrayPrefixes.Any(p => key.StartsWith(p + ":", StringComparison.OrdinalIgnoreCase));
-
-    private static HashSet<string> BuildExactKeys(Configuration configuration)
-    {
-        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var options in configuration.Options)
-            CollectExactKeys(options.Key, options.Type, keys);
-        return keys;
-    }
-
-    private static HashSet<string> BuildArrayPrefixes(Configuration configuration)
-    {
-        var prefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var options in configuration.Options)
-            CollectArrayPrefixes(options.Key, options.Type, prefixes);
-        return prefixes;
-    }
-
-    private static void CollectExactKeys(string prefix, Type type, HashSet<string> keys)
-    {
-        foreach (var prop in TypeHelpers.GetWritableProperties(type))
-        {
-            var propKey    = $"{prefix}:{prop.Name}";
-            var underlying = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-
-            if (TypeHelpers.IsLeaf(underlying))
-                keys.Add(propKey);
-            else if (!TypeHelpers.IsArrayOrCollection(underlying))
-                CollectExactKeys(propKey, underlying, keys);
-        }
-    }
-
-    private static void CollectArrayPrefixes(string prefix, Type type, HashSet<string> prefixes)
-    {
-        foreach (var prop in TypeHelpers.GetWritableProperties(type))
-        {
-            var propKey    = $"{prefix}:{prop.Name}";
-            var underlying = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
-
-            if (TypeHelpers.IsArrayOrCollection(underlying))
-                prefixes.Add(propKey);
-            else if (!TypeHelpers.IsLeaf(underlying))
-                CollectArrayPrefixes(propKey, underlying, prefixes);
-        }
     }
 }

@@ -13,7 +13,11 @@ public static class EndpointRouteBuilderExtensions
 {
     /// <summary>The editor as a Way.Shell module: <c>SPA/dist</c> is built with the wayModule() preset.</summary>
     internal static readonly WayModule Module =
-        new("config", "Configuration", typeof(EndpointRouteBuilderExtensions).Assembly, "SPA/dist") { Icon = "settings" };
+        new("config", "Configuration", typeof(EndpointRouteBuilderExtensions).Assembly, "SPA/dist")
+        {
+            Icon = "settings",
+            Names = new Dictionary<string, string> { ["pl"] = "Ustawienia" },
+        };
 
     extension(IEndpointRouteBuilder endpoints)
     {

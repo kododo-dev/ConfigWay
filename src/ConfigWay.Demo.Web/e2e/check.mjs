@@ -23,23 +23,23 @@ async function open(options = {}) {
 {
   const { context, page, errors } = await open();
   await page.goto(`${base}/config/`);
-  record('editor opens in the shell', await visible(page.getByRole('heading', { name: 'All Settings' })));
+  record('editor opens in the shell', await visible(page.getByRole('heading', { name: 'All settings' })));
   record('title from the Way', (await page.title()) === 'Configuration', await page.title());
   const menu = page.getByTestId('way-menu');
   record('sections in the shell menu', await visible(menu.getByText('Branding')));
 
   const font = await page.locator('main h1').first().evaluate((e) => getComputedStyle(e).fontFamily); // Typography h1, no font of its own
-  record("ConfigWay's monospace theme in its area", /IBM Plex Mono/.test(font), font);
+  record("the shell's font", /^"?Inter/.test(font), font);
   const shellTitleFont = await page.locator('nav, [data-testid="way-menu"]').first().evaluate(() =>
     getComputedStyle(document.querySelector('.MuiDrawer-paper p')).fontFamily);
   record("shell's own font in the shell", !/IBM Plex Mono/.test(shellTitleFont), shellTitleFont);
 
   await menu.getByText('Branding').click();
-  record('section from the menu', (await visible(page.getByRole('heading', { name: 'Branding' }))) && page.url().endsWith('#/section/Branding'), page.url());
+  record('section from the menu', (await visible(page.getByRole('heading', { name: 'Branding', level: 1 }))) && page.url().endsWith('#/section/Branding'), page.url());
   await menu.getByText('Smtp').click();
   record('second section from the menu (paths from the Way root)', page.url().endsWith('#/section/Smtp'), page.url());
   await menu.getByText('Branding').click();
-  await page.getByRole('heading', { name: 'Branding' }).waitFor();
+  await page.getByRole('heading', { name: 'Branding', level: 1 }).waitFor();
 
   // The fields are textareas; find Company Name by its value.
   const fieldByValue = async (value) => {
@@ -55,7 +55,7 @@ async function open(options = {}) {
       page.waitForResponse((r) => r.url().endsWith('/config/api/UpdateConfiguration')),
       // The editor loads the settings again after saving; reloading before that answers aborts it (WebKit reports it).
       page.waitForResponse((r) => r.url().endsWith('/config/api/GetConfiguration')),
-      page.getByRole('button', { name: 'Save' }).click(),
+      page.getByRole('button', { name: 'Save', exact: true }).click(),
     ]);
     await page.reload();
     const saved = await fieldByValue('Acme Pilot');
@@ -64,7 +64,7 @@ async function open(options = {}) {
       await saved.fill('Acme Corp');
       await Promise.all([
         page.waitForResponse((r) => r.url().endsWith('/config/api/UpdateConfiguration')),
-        page.getByRole('button', { name: 'Save' }).click(),
+        page.getByRole('button', { name: 'Save', exact: true }).click(),
       ]);
     }
   }
@@ -78,8 +78,8 @@ async function open(options = {}) {
   record('language from the shell', await visible(page.getByRole('heading', { name: 'Wszystkie ustawienia' })));
 
   await page.getByRole('button', { name: 'Ciemny motyw' }).click();
-  const header = await page.locator('main header').first().evaluate((e) => getComputedStyle(e).backgroundColor);
-  record("ConfigWay's dark paper in its area", header === 'rgb(36, 36, 36)', header);
+  const card = await page.locator('main section').first().evaluate((e) => getComputedStyle(e).backgroundColor);
+  record("the shell's dark card", card === 'rgb(31, 34, 39)', card);
   record('no errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -87,7 +87,7 @@ async function open(options = {}) {
 {
   const { context, page } = await open({ viewport: { width: 390, height: 800 } });
   await page.goto(`${base}/config/`);
-  await visible(page.getByRole('heading', { name: 'All Settings' }));
+  await visible(page.getByRole('heading', { name: 'All settings' }));
   await page.getByRole('button', { name: 'Open menu' }).click();
   await page.getByTestId('way-menu').getByText('Smtp').click();
   const closed = await page.getByTestId('way-menu').waitFor({ state: 'hidden', timeout: 5000 }).then(() => true, () => false);
@@ -117,7 +117,7 @@ async function open(options = {}) {
   record('flags: in the menu', await visible(menu.getByText('Feature flags')));
   await menu.getByText('Feature flags').click();
   record('flags: list', (await visible(page.getByTestId('flag-row-BetaBanner'))) && page.url().endsWith('#/flags'), page.url());
-  record('flags: .NET schema flag listed', await visible(page.getByTestId('flag-row-ReadOnlyMode').getByText('.NET schema')));
+  record('flags: .NET schema flag listed', await visible(page.getByTestId('flag-row-ReadOnlyMode').getByText('Older .NET schema')));
   record('flags: variants shown', await visible(page.getByTestId('flag-row-SearchEngine').getByText('variants')));
   await shot('flags-list');
 
@@ -152,7 +152,7 @@ async function open(options = {}) {
 
   // Override, then reset to the configuration.
   await page.getByLabel('Enabled').click();
-  await Promise.all([flagsLoaded(), page.getByRole('button', { name: 'Save' }).click()]);
+  await Promise.all([flagsLoaded(), page.getByRole('button', { name: 'Save', exact: true }).click()]);
   record('flags: saved override', (await visible(page.getByText('Overrides the flag defined'))) && !(await homeFlag('NewCheckout', 'alice')));
   await page.getByRole('button', { name: 'Reset to configuration' }).click();
   await Promise.all([flagsLoaded(), page.getByRole('dialog').getByRole('button', { name: 'Reset to configuration' }).click()]);
@@ -164,11 +164,11 @@ async function open(options = {}) {
   await page.getByRole('button', { name: 'Add condition' }).click();
   await page.getByRole('menuitem', { name: 'Percentage' }).click();
   await page.getByLabel('%', { exact: true }).fill('150');
-  await page.getByRole('button', { name: 'Save' }).click();
-  record('flags: error on the condition', await visible(page.getByText('The percentage must be between 0 and 100.')));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  record('flags: error on the condition', await visible(page.getByText('The percentage must be a number between 0 and 100.')));
   await shot('flag-new-error');
   await page.getByLabel('%', { exact: true }).fill('100');
-  await Promise.all([flagsLoaded(), page.getByRole('button', { name: 'Save' }).click()]);
+  await Promise.all([flagsLoaded(), page.getByRole('button', { name: 'Save', exact: true }).click()]);
   await page.waitForURL(/#\/flag\/E2eFlag$/, { timeout: 5000 }).catch(() => {});
   record('flags: new flag saved', page.url().endsWith('#/flag/E2eFlag') && (await homeFlag('E2eFlag')), page.url());
   await page.getByRole('button', { name: 'Delete flag' }).click();
@@ -184,6 +184,6 @@ async function open(options = {}) {
 
 await browser.close();
 const failed = results.filter((r) => !r.ok);
-for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? ` — ${r.detail}` : ''}`);
+for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? ` (${r.detail})` : ''}`);
 console.log(`\n${which} ${base}: ${results.length - failed.length}/${results.length} ok`);
 process.exit(failed.length ? 1 : 0);

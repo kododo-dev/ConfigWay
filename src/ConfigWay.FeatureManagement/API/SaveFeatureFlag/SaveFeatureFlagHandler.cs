@@ -29,7 +29,8 @@ internal sealed class SaveFeatureFlagHandler(
         await configuration.Store.SetAsync(
             [new Setting(stored?.Key ?? StoredFlags.KeyFor(id), json.ToJsonString())],
             cancellationToken);
-        await configurationEditor.ReloadAllAsync(cancellationToken);
+        // Once saved, the change must reach this instance even if the client has gone away.
+        await configurationEditor.ReloadAllAsync(CancellationToken.None);
     }
 
     /// <summary>

@@ -25,7 +25,7 @@
 *.bat       text eol=crlf
 *.ps1       text eol=crlf
 
-# Binary files — never touch.
+# Binary files: never touch.
 *.png       binary
 *.jpg       binary
 *.jpeg      binary

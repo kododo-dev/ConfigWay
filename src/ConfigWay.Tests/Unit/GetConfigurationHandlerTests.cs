@@ -617,6 +617,200 @@ public class GetConfigurationHandlerTests
         Assert.False(sections.Single().Fields.Single(f => f.Key == "Username").HasOverride);
     }
 
+    [Fact]
+    public async Task Handle_TypeThatContainsItself_EndsAndShowsOneLevelToAddTo()
+    {
+        var handler = CreateHandler(new CoreOptions("Menu", typeof(MenuOptions)));
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+
+        var menu = sections.Single();
+        var items = menu.Arrays.Single(a => a.Key == "Items");
+        Assert.Empty(items.Items);
+        // The template can get children, and the children's template stops there.
+        var children = items.Template.Arrays.Single(a => a.Key == "Children");
+        Assert.Single(children.Template.Fields, f => f.Key == "Name");
+        Assert.Empty(children.Template.Arrays);
+        // A section of its own type is shown once without values, then not followed.
+        var next = menu.Sections.Single(s => s.Key == "Root").Sections.Single(s => s.Key == "Next");
+        Assert.Empty(next.Sections);
+    }
+
+    [Fact]
+    public async Task Handle_TypeThatContainsItself_FollowsTheConfiguredValues()
+    {
+        var handler = CreateHandlerWithData(
+            new()
+            {
+                ["Menu:Items:0:Name"] = "Home",
+                ["Menu:Items:0:Children:0:Name"] = "News",
+                ["Menu:Items:0:Children:0:Children:0:Name"] = "Today",
+                ["Menu:Root:Next:Next:Name"] = "third",
+            },
+            new CoreOptions("Menu", typeof(MenuOptions)));
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+
+        var home = sections.Single().Arrays.Single(a => a.Key == "Items").Items.Single();
+        var news = home.Arrays.Single(a => a.Key == "Children").Items.Single();
+        var today = news.Arrays.Single(a => a.Key == "Children").Items.Single();
+        Assert.Equal("Today", today.Fields.Single(f => f.Key == "Name").Value);
+        // Below the last configured item there is still a list to add to.
+        Assert.Empty(today.Arrays.Single(a => a.Key == "Children").Items);
+
+        var third = sections.Single().Sections.Single(s => s.Key == "Root")
+            .Sections.Single(s => s.Key == "Next")
+            .Sections.Single(s => s.Key == "Next");
+        Assert.Equal("third", third.Fields.Single(f => f.Key == "Name").Value);
+    }
+
+    [Fact]
+    public async Task Handle_DoesNotLoadTheProvidersAgain()
+    {
+        var counting = new CountingProvider(new() { ["Simple:Name"] = "base" });
+        var store = new OverrideProvider(new() { ["Simple:Name"] = "override" });
+        var appConfig = new ConfigurationRoot([counting, store]);
+        var loads = counting.Loads;
+        var handler = new GetConfigurationHandler(
+            new Configuration(_store, [new CoreOptions("Simple", typeof(SimpleOptions))]), appConfig);
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+        await handler.HandleAsync(new GetConfiguration(), default);
+
+        Assert.Equal(loads, counting.Loads);
+        var name = sections.Single().Fields.Single(f => f.Key == "Name");
+        Assert.Equal("override", name.Value);
+        Assert.Equal("base", name.DefaultValue);
+        Assert.True(name.HasOverride);
+    }
+
+    [Fact]
+    public async Task Handle_ArrayItemsBelowConfigWay_AreNotDeletable()
+    {
+        var appConfig = new ConfigurationRoot([
+            new CountingProvider(new() { ["A:Tags:0"] = "base" }),
+            new OverrideProvider(new() { ["A:Tags:1"] = "added" }),
+        ]);
+        var handler = new GetConfigurationHandler(
+            new Configuration(_store, [new CoreOptions("A", typeof(SimpleArrayOptions))]), appConfig);
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+
+        var items = sections.Single().Arrays.Single(a => a.Key == "Tags").Items;
+        Assert.False(items.Single(i => i.Index == 0).IsDeletable);
+        Assert.True(items.Single(i => i.Index == 1).IsDeletable);
+    }
+
+    [Fact]
+    public async Task Handle_ValueNoLayerSets_IsTheClassDefault()
+    {
+        var handler = CreateHandler(new CoreOptions("D", typeof(DefaultsOptions)));
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+
+        var fields = sections.Single().Fields;
+        Assert.Equal("True", fields.Single(f => f.Key == "Enabled").Value);
+        Assert.Equal("True", fields.Single(f => f.Key == "Enabled").DefaultValue);
+        Assert.False(fields.Single(f => f.Key == "Enabled").HasOverride);
+        Assert.Equal("25", fields.Single(f => f.Key == "Port").Value);
+        Assert.Equal("0.5", fields.Single(f => f.Key == "Ratio").Value);
+        Assert.Equal("High", fields.Single(f => f.Key == "Level").Value);
+        Assert.Equal("smtp.local", fields.Single(f => f.Key == "Host").Value);
+        Assert.Null(fields.Single(f => f.Key == "Optional").Value);
+        // Secrets are never shown.
+        Assert.Null(fields.Single(f => f.Key == "Secret").Value);
+        Assert.Null(fields.Single(f => f.Key == "Secret").DefaultValue);
+        Assert.Equal("7", sections.Single().Sections.Single().Fields.Single(f => f.Key == "Retries").Value);
+    }
+
+    [Fact]
+    public async Task Handle_ValueSetBelowConfigWay_WinsOverTheClassDefault()
+    {
+        var handler = CreateHandlerWithData(
+            new() { ["D:Enabled"] = "false" },
+            new CoreOptions("D", typeof(DefaultsOptions)));
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+
+        var enabled = sections.Single().Fields.Single(f => f.Key == "Enabled");
+        Assert.Equal("false", enabled.Value);
+        Assert.Equal("false", enabled.DefaultValue);
+    }
+
+    [Fact]
+    public async Task Handle_ComplexArray_ItemsAndTemplateShowTheClassDefaults()
+    {
+        var handler = CreateHandlerWithData(
+            new() { ["D:Servers:0:Host"] = "a" },
+            new CoreOptions("D", typeof(DefaultsOptions)));
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+
+        var servers = sections.Single().Arrays.Single(a => a.Key == "Servers");
+        Assert.Equal("25", servers.Items.Single().Fields.Single(f => f.Key == "Port").Value);
+        var templatePort = servers.Template.Fields.Single(f => f.Key == "Port");
+        Assert.Null(templatePort.Value);
+        Assert.Equal("25", templatePort.DefaultValue);
+    }
+
+    [Fact]
+    public async Task Handle_EnumOptions_CarryTheirNumbers()
+    {
+        var handler = CreateHandler(new CoreOptions("T", typeof(TypedOptions)));
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+
+        var options = sections.Single().Fields.Single(f => f.Key == "Level").Options!;
+        Assert.Equal(["0", "1", "2"], options.Select(o => o.Number));
+    }
+
+    [Fact]
+    public async Task Handle_SensitiveSimpleArray_MasksTheItems()
+    {
+        var appConfig = new ConfigurationRoot([
+            new CountingProvider(new() { ["K:Keys:0"] = "base-secret" }),
+            new OverrideProvider(new() { ["K:Keys:1"] = "stored-secret", ["K:Plain:0"] = "visible" }),
+        ]);
+        var handler = new GetConfigurationHandler(
+            new Configuration(_store, [new CoreOptions("K", typeof(SecretListOptions))]), appConfig);
+
+        var sections = await handler.HandleAsync(new GetConfiguration(), default);
+
+        var keys = sections.Single().Arrays.Single(a => a.Key == "Keys");
+        Assert.All(keys.Items, i => Assert.True(i.IsSensitive));
+        Assert.All(keys.Items, i => Assert.Equal("***", i.Value));
+        Assert.Equal("***", keys.Items.Single(i => i.Index == 0).DefaultValue);
+        Assert.False(keys.Items.Single(i => i.Index == 0).HasOverride);
+        Assert.Null(keys.Items.Single(i => i.Index == 1).DefaultValue);
+        Assert.True(keys.Items.Single(i => i.Index == 1).HasOverride);
+        Assert.True(keys.Template.IsSensitive);
+
+        var plain = sections.Single().Arrays.Single(a => a.Key == "Plain").Items.Single();
+        Assert.False(plain.IsSensitive);
+        Assert.Equal("visible", plain.Value);
+    }
+
+    private sealed class CountingProvider(Dictionary<string, string?> data) : Microsoft.Extensions.Configuration.ConfigurationProvider
+    {
+        public int Loads { get; private set; }
+
+        public override void Load()
+        {
+            Loads++;
+            Data = new Dictionary<string, string?>(data, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private sealed class OverrideProvider : StoreConfigurationProvider
+    {
+        public OverrideProvider(Dictionary<string, string?> data) =>
+            Apply(data.Select(p => new Kododo.ConfigWay.Core.Model.Setting(p.Key, p.Value)).ToList());
+
+        protected override IEnumerable<KeyValuePair<string, string?>> Select(
+            IReadOnlyList<Kododo.ConfigWay.Core.Model.Setting> settings) =>
+            settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value));
+    }
+
     private GetConfigurationHandler CreateHandler(params CoreOptions[] options) =>
         CreateHandlerWithData(new Dictionary<string, string?>(), options);
 

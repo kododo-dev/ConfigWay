@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom';
 import { SectionsProvider } from './context/SectionsContext';
 import { FlagsProvider, useFlags } from './context/FlagsContext';
+import { DraftProvider } from './context/DraftContext';
 import SideMenu from './components/layout/SideMenu';
 import ToWayRoot from './components/common/ToWayRoot';
 import AllSettingsPage from './pages/AllSettingsPage';
@@ -13,10 +14,12 @@ import FlagPage from './pages/FlagPage';
 function App() {
   return (
     <SectionsProvider>
-      <FlagsProvider>
-        <SideMenu />
-        <AppRoutes />
-      </FlagsProvider>
+      <DraftProvider>
+        <FlagsProvider>
+          <SideMenu />
+          <AppRoutes />
+        </FlagsProvider>
+      </DraftProvider>
     </SectionsProvider>
   );
 }

@@ -14,8 +14,8 @@ builder.AddConfigWay(x =>
     x.AddOptions<BrandingOptions>("Branding");
     x.AddOptions<SmtpOptions>("Smtp");
     x.AddOptions<IdentityOptions>("Identity");
-    x.AddOptions<StorageOptions>("Storage");
-    x.AddOptions<WebhooksOptions>("Webhooks");
+    x.AddOptions<StorageOptions>("Integrations:Storage");
+    x.AddOptions<WebhooksOptions>("Integrations:Webhooks");
     x.AddUiEditor();
     x.AddFeatureFlags();
     x.UsePostgreSql(builder.Configuration.GetConnectionString("DemoDB")!);

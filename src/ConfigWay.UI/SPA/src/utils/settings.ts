@@ -4,26 +4,18 @@ export const SENSITIVE_MASK          = '***';
 export const SENSITIVE_RESET         = '__SENSITIVE_RESET__';
 export const SENSITIVE_PENDING_RESET = '__SENSITIVE_PENDING_RESET__';
 
-// ── Key construction ──────────────────────────────────────────────────────────
-
-/** Full key for a field within a section (prefix = full path of parent section). */
 export function fieldFullKey(prefix: string, fieldKey: string): string {
   return `${prefix}:${fieldKey}`;
 }
 
-/** Full key for an array item (simple arrays: this IS the value key). */
 export function itemFullKey(arrayPrefix: string, index: number): string {
   return `${arrayPrefix}:${index}`;
 }
 
-/** Full key for a field within a complex array item. */
 export function itemFieldFullKey(arrayPrefix: string, index: number, fieldKey: string): string {
   return `${arrayPrefix}:${index}:${fieldKey}`;
 }
 
-// ── Field collection (builds full-key → value map) ────────────────────────────
-
-/** Recursively collects all field values from a section tree. */
 export function collectFields(section: Section, prefix: string): Record<string, string | null> {
   const result: Record<string, string | null> = {};
 
@@ -46,7 +38,9 @@ function collectArrayFields(arr: ArrayField, arrayPrefix: string): Record<string
 
   for (const item of arr.items) {
     if (arr.isSimple) {
-      result[itemFullKey(arrayPrefix, item.index)] = item.value;
+      result[itemFullKey(arrayPrefix, item.index)] = (item.isSensitive && item.hasOverride && item.value === null)
+        ? SENSITIVE_MASK
+        : item.value;
     } else {
       for (const f of item.fields)
         result[itemFieldFullKey(arrayPrefix, item.index, f.key)] = (f.isSensitive && f.hasOverride && f.value === null)
@@ -62,15 +56,6 @@ function collectArrayFields(arr: ArrayField, arrayPrefix: string): Record<string
   return result;
 }
 
-// ── Draft building ────────────────────────────────────────────────────────────
-
-export function buildDraft(section: Section): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(collectFields(section, section.key))
-      .map(([k, v]) => [k, v === SENSITIVE_MASK ? SENSITIVE_RESET : (v ?? '')])
-  );
-}
-
 export function buildDraftFromSections(sections: Section[]): Record<string, string> {
   const all: Record<string, string | null> = {};
   for (const s of sections) Object.assign(all, collectFields(s, s.key));
@@ -78,8 +63,6 @@ export function buildDraftFromSections(sections: Section[]): Record<string, stri
     Object.entries(all).map(([k, v]) => [k, v === SENSITIVE_MASK ? SENSITIVE_RESET : (v ?? '')])
   );
 }
-
-// ── Changed settings ──────────────────────────────────────────────────────────
 
 export function getChangedSettings(
   original: Record<string, string | null>,
@@ -113,9 +96,6 @@ export function getChangedSettings(
   return result;
 }
 
-// ── Override detection ────────────────────────────────────────────────────────
-
-/** Returns true if any field in the section (or its subsections/arrays) differs from its default. */
 export function sectionHasOverrides(section: Section, prefix: string, draft: Record<string, string>): boolean {
   for (const f of section.fields) {
     const fk = fieldFullKey(prefix, f.key);
@@ -137,11 +117,10 @@ export function sectionHasOverrides(section: Section, prefix: string, draft: Rec
   return false;
 }
 
-/** Returns true if any item in the array was added, deleted, or modified relative to defaults. */
 export function arrayHasOverrides(arr: ArrayField, arrayPrefix: string, draft: Record<string, string>): boolean {
   for (const item of arr.items) {
     if (item.isDeletable) {
-      // Deletable items are ConfigWay additions — their presence in draft is an override
+      // Deletable items were added in ConfigWay, so having them at all is an override.
       const key = itemFullKey(arrayPrefix, item.index);
       if (arr.isSimple) {
         if (key in draft) return true;
@@ -150,9 +129,15 @@ export function arrayHasOverrides(arr: ArrayField, arrayPrefix: string, draft: R
         if (keys.some(k => k in draft)) return true;
       }
     } else {
-      // Non-deletable: check if value was overridden relative to base config default
       if (arr.isSimple) {
         const k = itemFullKey(arrayPrefix, item.index);
+        if (item.isSensitive) {
+          if (draft[k] === SENSITIVE_RESET) {
+            if (item.hasOverride) return true;
+            continue;
+          }
+          return true;
+        }
         if (draft[k] !== (item.defaultValue ?? '')) return true;
       } else {
         for (const f of item.fields) {
@@ -172,7 +157,6 @@ export function arrayHasOverrides(arr: ArrayField, arrayPrefix: string, draft: R
       }
     }
   }
-  // Locally added items not yet saved
   const knownIndices = new Set(arr.items.map(i => i.index));
   return Object.keys(draft).some(k => {
     if (!k.startsWith(arrayPrefix + ':')) return false;
@@ -182,26 +166,21 @@ export function arrayHasOverrides(arr: ArrayField, arrayPrefix: string, draft: R
   });
 }
 
-// ── Reset patch builders ──────────────────────────────────────────────────────
-
 export interface ResetPatch {
   keysToDelete: string[];
   draftPatch: Record<string, string>;
 }
 
 /**
- * Computes the draft value to use when resetting a sensitive field:
- *   hasOverride → SENSITIVE_PENDING_RESET  (will DeleteAsync on save)
- *   no override but base has a value → SENSITIVE_RESET  (show dots, nothing to delete)
- *   nothing anywhere → ''
+ * The draft value of a reset secret: a pending reset when ConfigWay stores one (deleted on save), the dots when only
+ * the base configuration has a value, otherwise empty.
  */
-function sensitiveDraftReset(f: Field): string {
+function sensitiveDraftReset(f: Pick<Field, 'hasOverride' | 'value'>): string {
   if (f.hasOverride) return SENSITIVE_PENDING_RESET;
   if (f.value !== null) return SENSITIVE_RESET;
   return '';
 }
 
-/** Builds a reset patch for a single field. */
 export function buildFieldResetPatch(fullKey: string, field: Field): ResetPatch {
   return {
     keysToDelete: field.hasOverride ? [fullKey] : [],
@@ -209,7 +188,6 @@ export function buildFieldResetPatch(fullKey: string, field: Field): ResetPatch 
   };
 }
 
-/** Builds a reset patch for an entire section (all fields, subsections, arrays). */
 export function buildSectionResetPatch(
   section: Section,
   prefix: string,
@@ -239,7 +217,6 @@ export function buildSectionResetPatch(
   return { keysToDelete, draftPatch };
 }
 
-/** Builds a reset patch for an entire array (removes added items, resets modified base items). */
 export function buildArrayResetPatch(
   arr: ArrayField,
   arrayPrefix: string,
@@ -259,7 +236,7 @@ export function buildArrayResetPatch(
       if (arr.isSimple) {
         const k = itemFullKey(arrayPrefix, item.index);
         keysToDelete.push(k);
-        draftPatch[k] = item.defaultValue ?? '';
+        draftPatch[k] = item.isSensitive ? sensitiveDraftReset(item) : (item.defaultValue ?? '');
       } else {
         for (const f of item.fields) {
           const fk = itemFieldFullKey(arrayPrefix, item.index, f.key);
@@ -275,7 +252,6 @@ export function buildArrayResetPatch(
     }
   }
 
-  // Remove locally added items (in draft but not in arr.items)
   const knownIndices = new Set(arr.items.map(i => i.index));
   Object.keys(draft).forEach(k => {
     if (!k.startsWith(arrayPrefix + ':')) return;
@@ -289,7 +265,6 @@ export function buildArrayResetPatch(
   return { keysToDelete, draftPatch };
 }
 
-/** Returns true if any field of a non-deletable complex array item differs from its default. */
 export function complexItemHasOverrides(
   arr: ArrayField,
   arrayPrefix: string,
@@ -315,7 +290,6 @@ export function complexItemHasOverrides(
   return false;
 }
 
-/** Builds a reset patch for a single non-deletable complex array item. */
 export function buildComplexItemResetPatch(
   arr: ArrayField,
   arrayPrefix: string,
@@ -342,11 +316,9 @@ export function buildComplexItemResetPatch(
   return { keysToDelete, draftPatch };
 }
 
-// ── Array operations ──────────────────────────────────────────────────────────
-
 /**
- * Returns all full keys that belong to an array item.
- * Used to compute keysToDelete when removing an item.
+ * The keys of an item and of everything in it, from the item as the server sent it, so that the items of its nested
+ * collections are included too. The template stands in only for an item that is not saved yet.
  */
 export function collectItemKeys(
   arr: ArrayField,
@@ -356,29 +328,21 @@ export function collectItemKeys(
   if (arr.isSimple) return [itemFullKey(arrayPrefix, index)];
 
   const keys: string[] = [];
-  const itemPrefix = itemFullKey(arrayPrefix, index);
 
-  function walkTemplate(item: ArrayItem, prefix: string) {
-    for (const f of item.fields)   keys.push(fieldFullKey(prefix, f.key));
-    for (const sub of item.sections) {
-      const subPrefix = fieldFullKey(prefix, sub.key);
-      walkTemplate({ ...item, fields: sub.fields, sections: sub.sections, arrays: sub.arrays }, subPrefix);
-    }
-    for (const nestedArr of item.arrays) {
+  function walk(content: Pick<ArrayItem, 'fields' | 'sections' | 'arrays'>, prefix: string) {
+    for (const f of content.fields) keys.push(fieldFullKey(prefix, f.key));
+    for (const sub of content.sections) walk(sub, fieldFullKey(prefix, sub.key));
+    for (const nestedArr of content.arrays) {
       const nestedPrefix = fieldFullKey(prefix, nestedArr.key);
       for (const ni of nestedArr.items)
         keys.push(...collectItemKeys(nestedArr, nestedPrefix, ni.index));
     }
   }
 
-  walkTemplate(arr.template, itemPrefix);
+  walk(arr.items.find(i => i.index === index) ?? arr.template, itemFullKey(arrayPrefix, index));
   return keys;
 }
 
-/**
- * Builds a draft patch for a new array item cloned from the template.
- * Returns a map of fullKey → '' (empty string, ready for editing).
- */
 export function buildNewItemDraft(
   arr: ArrayField,
   arrayPrefix: string,
@@ -400,9 +364,6 @@ export function buildNewItemDraft(
   return result;
 }
 
-/**
- * Returns the next available index for a new array item.
- */
 export function nextArrayIndex(arr: ArrayField): number {
   if (arr.items.length === 0) return 0;
   return Math.max(...arr.items.map(i => i.index)) + 1;

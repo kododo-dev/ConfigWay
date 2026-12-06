@@ -14,13 +14,11 @@ using Xunit;
 
 namespace Kododo.ConfigWay.FeatureManagement.Tests.Integration;
 
-/// <summary>The flags API, checked against the application's real feature manager.</summary>
 public class FeatureFlagsApiTests : IAsyncLifetime
 {
     private WebApplication _app    = null!;
     private HttpClient     _client = null!;
 
-    /// <summary>The application's own flags, as appsettings would define them.</summary>
     private static readonly Dictionary<string, string?> Configured = new()
     {
         ["feature_management:feature_flags:0:id"]      = "Beta",
@@ -87,8 +85,6 @@ public class FeatureFlagsApiTests : IAsyncLifetime
 
     private IVariantFeatureManager FeatureManager => _app.Services.GetRequiredService<IVariantFeatureManager>();
 
-    // ── Listing ──────────────────────────────────────────────────────────────
-
     [Fact]
     public async Task GetCapabilities_ReportsTheFlagsExtension()
     {
@@ -142,8 +138,6 @@ public class FeatureFlagsApiTests : IAsyncLifetime
         Assert.Empty(result["filters"]!.AsArray());
         Assert.Equal(5, result["flags"]!.AsArray().Count);
     }
-
-    // ── Overrides ────────────────────────────────────────────────────────────
 
     [Fact]
     public async Task SaveFeatureFlag_OverridesTheConfiguredFlag()
@@ -262,8 +256,6 @@ public class FeatureFlagsApiTests : IAsyncLifetime
         Assert.Null(Item(await PostJson("GetFeatureFlags", new { }), "Beta")["error"]);
     }
 
-    // ── Validation ───────────────────────────────────────────────────────────
-
     [Fact]
     public async Task SaveFeatureFlag_NewFlagWithATakenId_IsInvalid()
     {
@@ -352,8 +344,6 @@ public class FeatureFlagsApiTests : IAsyncLifetime
         Assert.Contains("Acme.Browser", result["filters"]!.AsArray().Select(f => f!.GetValue<string>()));
     }
 
-    // ── Access ───────────────────────────────────────────────────────────────
-
     public static TheoryData<string, string> Requests => new()
     {
         { "GetFeatureFlags", "{}" },
@@ -408,8 +398,6 @@ public class FeatureFlagsApiTests : IAsyncLifetime
         return app;
     }
 
-    // ── Evaluation ───────────────────────────────────────────────────────────
-
     [Theory]
     [InlineData("jeff", new string[0], true)]
     [InlineData("anna", new[] { "Ring0" }, true)]
@@ -461,8 +449,6 @@ public class FeatureFlagsApiTests : IAsyncLifetime
         Assert.True(await FeatureManager.IsEnabledAsync("Audience", context));
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
     private static object Flag(string id, bool enabled, object[]? filters = null, string requirementType = "Any") =>
         new { Id = id, Enabled = enabled, RequirementType = requirementType, Filters = filters ?? [] };
 
@@ -509,14 +495,12 @@ public class FeatureFlagsApiTests : IAsyncLifetime
         result["flags"]!.AsArray().Single(f => f!["id"]!.GetValue<string>() == id)!.AsObject();
 }
 
-/// <summary>A filter of the application's own, registered with an alias.</summary>
 [FilterAlias("Acme.Browser")]
 internal sealed class BrowserFilter : IFeatureFilter
 {
     public Task<bool> EvaluateAsync(FeatureFilterEvaluationContext context) => Task.FromResult(false);
 }
 
-/// <summary>An authentication scheme that never finds a user.</summary>
 internal sealed class NoUserHandler(
     Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions> options,
     Microsoft.Extensions.Logging.ILoggerFactory logger,

@@ -3,12 +3,6 @@ import { useParams } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import CircularProgress from '@mui/material/CircularProgress';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
@@ -22,12 +16,14 @@ import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import RestoreIcon from '@mui/icons-material/Restore';
-import { useShell } from '@kododo-dev/way-shell';
+import { ConfirmDialog, LoadingRows, Section, pageSx, useShell } from '@kododo-dev/way-shell';
 import { ApiError } from '../api/api';
 import { resetFlag, saveFlag } from '../api/flags';
 import type { FeatureFilter, FeatureFlag } from '../api/flags';
+import Errors from '../components/common/Errors';
+import LoadError from '../components/common/LoadError';
 import PageHeader from '../components/layout/PageHeader';
-import Panel, { MONO } from '../components/flags/Panel';
+import Panel, { HINT } from '../components/flags/Panel';
 import { FilterEditor } from '../components/flags/FilterEditors';
 import FlagCheck from '../components/flags/FlagCheck';
 import { useFlags } from '../context/FlagsContext';
@@ -35,27 +31,38 @@ import { useI18n } from '../i18n/I18nContext';
 import { filterErrors, filterKind, newFilter, newFlag, otherErrors, stableJson } from '../utils/flags';
 import type { FilterKind } from '../utils/flags';
 
-const HINT = { ...MONO, fontSize: '0.72rem', color: 'text.secondary' } as const;
-
 /** What a save compares and sends: an empty description is none. */
 const normalize = (flag: FeatureFlag): FeatureFlag => ({
   ...flag,
   description: flag.description?.trim() ? flag.description.trim() : null,
 });
 
+let lastFilterId = 0;
+const newFilterIds = (count: number) => Array.from({ length: count }, () => ++lastFilterId);
+
+const withValidity = (invalid: ReadonlySet<number>, id: number | undefined, valid: boolean) => {
+  if (id === undefined || invalid.has(id) !== valid) return invalid;
+  const next = new Set(invalid);
+  if (valid) next.delete(id);
+  else next.add(id);
+  return next;
+};
+
 /** The editor of one flag (`flag/:flagId`) or of a new one (`flags/new`). */
 const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
   const { flagId } = useParams<{ flagId: string }>();
-  const { data, loading, reload } = useFlags();
+  const { data, loading, error, reload } = useFlags();
   const { api, navigate, wayId } = useShell();
   const { t } = useI18n();
 
-  const id = decodeURIComponent(flagId ?? '');
+  const id = flagId ?? '';
   const item = isNew ? null : data?.flags.find(f => f.id.toLowerCase() === id.toLowerCase()) ?? null;
   const original = useMemo(() => (item ? item.flag : newFlag()), [item]);
 
   const [draft, setDraft] = useState<FeatureFlag>(original);
-  const [invalidJson, setInvalidJson] = useState<boolean[]>([]);
+  // The conditions' editors are keyed by these, so that one keeps its text and validity when another is removed.
+  const [filterIds, setFilterIds] = useState<number[]>(() => newFilterIds(original.filters.length));
+  const [invalidJson, setInvalidJson] = useState<ReadonlySet<number>>(new Set());
   const [errors, setErrors] = useState<Record<string, string[]>>({});
   const [messages, setMessages] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -63,8 +70,10 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
   const [addMenu, setAddMenu] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setDraft(original);
-    setInvalidJson([]);
+    setFilterIds(newFilterIds(original.filters.length));
+    setInvalidJson(new Set());
     setErrors({});
     setMessages([]);
   }, [original]);
@@ -75,7 +84,7 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
   }, [isNew, loading, data, item, navigate, wayId]);
 
   const hasChanges = stableJson(normalize(draft)) !== stableJson(normalize(original));
-  const canSave = (isNew || hasChanges) && !invalidJson.some(Boolean);
+  const canSave = (isNew || hasChanges) && invalidJson.size === 0;
 
   // The API's errors are about the values sent; an edit clears them until the next save.
   const change = useCallback((patch: Partial<FeatureFlag>) => {
@@ -90,11 +99,15 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
   const addFilter = (kind: FilterKind) => {
     setAddMenu(null);
     change({ filters: [...draft.filters, newFilter(kind)] });
+    const ids = newFilterIds(1);
+    setFilterIds(prev => [...prev, ...ids]);
   };
 
   const removeFilter = (index: number) => {
+    const id = filterIds[index];
     change({ filters: draft.filters.filter((_, i) => i !== index) });
-    setInvalidJson(prev => prev.filter((_, i) => i !== index));
+    setFilterIds(prev => prev.filter((_, i) => i !== index));
+    setInvalidJson(prev => withValidity(prev, id, true));
   };
 
   const fail = (e: unknown) => {
@@ -126,7 +139,8 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
 
   const discard = () => {
     setDraft(original);
-    setInvalidJson([]);
+    setFilterIds(newFilterIds(original.filters.length));
+    setInvalidJson(new Set());
     setErrors({});
     setMessages([]);
   };
@@ -146,9 +160,10 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
     }
   };
 
-  if (!isNew && (loading || !item)) return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', pt: 6 }}>
-      <CircularProgress size={24} />
+  if (!isNew && !item) return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <PageHeader title={id} />
+      <Box sx={pageSx}>{error ? <LoadError onRetry={() => void reload()} /> : <Section flush><LoadingRows /></Section>}</Box>
     </Box>
   );
 
@@ -169,29 +184,28 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
       <PageHeader
         title={isNew ? t.newFlag : item!.id}
         onRefresh={isNew ? undefined : reload}
-        hasChanges={canSave}
+        canSave={canSave}
         saving={saving}
         onSave={save}
         onDiscard={hasChanges ? discard : undefined}
-        errors={messages}
       />
 
-      <Box sx={{ flex: 1, overflow: 'auto', p: 3 }}>
+      <Box inert={saving} aria-busy={saving} sx={pageSx}>
         <Box sx={{ maxWidth: 900, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {item?.error && <Alert severity="error" sx={{ fontSize: '0.78rem' }}>{t.overrideError(item.error)}</Alert>}
-          {item?.hasVariants && <Alert severity="info" sx={{ fontSize: '0.78rem' }}>{t.variantsKept}</Alert>}
-          {item?.isDotnetSchema && <Alert severity="info" sx={{ fontSize: '0.78rem' }}>{t.dotnetSchemaNote}</Alert>}
+          <Errors messages={messages} />
+          {item?.error && <Alert severity="error">{t.overrideError(item.error)}</Alert>}
+          {item?.hasVariants && <Alert severity="info">{t.variantsKept}</Alert>}
+          {item?.isDotnetSchema && <Alert severity="info">{t.dotnetSchemaNote}</Alert>}
 
           <Panel
             title={t.flagSection}
             actions={item?.hasOverride && (
               <Button
-                size="small"
+                variant="outlined"
                 startIcon={item.configured ? <RestoreIcon /> : <DeleteOutlinedIcon />}
-                color={item.configured ? 'primary' : 'error'}
+                color={item.configured ? 'inherit' : 'error'}
                 onClick={() => setConfirm(true)}
                 disabled={saving}
-                sx={{ ...MONO, fontSize: '0.72rem', textTransform: 'none' }}
               >
                 {item.configured ? t.resetToConfigured : t.deleteFlag}
               </Button>
@@ -217,7 +231,7 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
             />
             <FormControlLabel
               control={<Switch checked={draft.enabled} onChange={e => change({ enabled: e.target.checked })} />}
-              label={<Typography sx={{ ...MONO, fontSize: '0.8rem' }}>{t.flagEnabled}</Typography>}
+              label={t.flagEnabled}
             />
             {source && <Typography sx={HINT}>{source}</Typography>}
           </Panel>
@@ -227,16 +241,16 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
             actions={(
               <>
                 <Button
-                  size="small"
+                  variant="outlined"
+                  color="inherit"
                   startIcon={<AddIcon />}
                   onClick={e => setAddMenu(e.currentTarget)}
-                  sx={{ ...MONO, fontSize: '0.72rem', textTransform: 'none' }}
                 >
                   {t.addCondition}
                 </Button>
                 <Menu anchorEl={addMenu} open={addMenu !== null} onClose={() => setAddMenu(null)}>
                   {(['Percentage', 'TimeWindow', 'Targeting', 'Custom'] as const).map(kind => (
-                    <MenuItem key={kind} onClick={() => addFilter(kind)} sx={{ ...MONO, fontSize: '0.8rem' }}>
+                    <MenuItem key={kind} onClick={() => addFilter(kind)}>
                       {kindLabel(kind)}
                     </MenuItem>
                   ))}
@@ -244,35 +258,37 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
               </>
             )}
           >
-            {!draft.enabled && <Alert severity="info" sx={{ fontSize: '0.75rem' }}>{t.disabledHint}</Alert>}
+            {!draft.enabled && <Alert severity="info">{t.disabledHint}</Alert>}
             {draft.filters.length === 0 && <Typography sx={HINT}>{t.noConditions}</Typography>}
 
             {draft.filters.length > 1 && (
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                <Typography sx={{ ...MONO, fontSize: '0.78rem' }}>{t.requirementLabel}</Typography>
+                <Typography sx={{ fontSize: '0.875rem' }}>{t.requirementLabel}</Typography>
                 <ToggleButtonGroup
                   size="small"
                   exclusive
                   value={draft.requirementType}
                   onChange={(_, value) => value && change({ requirementType: value })}
                 >
-                  <ToggleButton value="Any" sx={{ ...MONO, fontSize: '0.72rem', textTransform: 'none', py: 0.25 }}>
+                  <ToggleButton value="Any">
                     {t.requirementAny}
                   </ToggleButton>
-                  <ToggleButton value="All" sx={{ ...MONO, fontSize: '0.72rem', textTransform: 'none', py: 0.25 }}>
+                  <ToggleButton value="All">
                     {t.requirementAll}
                   </ToggleButton>
                 </ToggleButtonGroup>
-                <Typography sx={{ ...MONO, fontSize: '0.78rem' }}>{t.requirementSuffix}</Typography>
+                <Typography sx={{ fontSize: '0.875rem' }}>{t.requirementSuffix}</Typography>
               </Box>
             )}
 
             {draft.filters.map((filter, index) => {
               const kind = filterKind(filter.name);
               const messagesOfFilter = filterErrors(errors, index);
+              const filterId = filterIds[index];
               return (
                 <Panel
-                  key={index}
+                  key={filterId ?? `new-${index}`}
+                  inner
                   invalid={messagesOfFilter.length > 0}
                   title={(
                     <>
@@ -284,24 +300,20 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
                   )}
                   actions={(
                     <Tooltip title={t.removeCondition}>
-                      <IconButton size="small" onClick={() => removeFilter(index)}>
+                      <IconButton aria-label={t.removeCondition} onClick={() => removeFilter(index)}>
                         <DeleteOutlinedIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
                   )}
                 >
                   {messagesOfFilter.length > 0 && (
-                    <Alert severity="error" sx={{ fontSize: '0.75rem' }}>{messagesOfFilter.join(' ')}</Alert>
+                    <Alert severity="error">{messagesOfFilter.join(' ')}</Alert>
                   )}
                   <FilterEditor
                     filter={filter}
                     onChange={next => setFilter(index, next)}
                     registered={data?.filters ?? []}
-                    onValidity={valid => setInvalidJson(prev => {
-                      const next = [...prev];
-                      next[index] = !valid;
-                      return next;
-                    })}
+                    onValidity={valid => setInvalidJson(prev => withValidity(prev, filterId, valid))}
                   />
                 </Panel>
               );
@@ -312,28 +324,16 @@ const FlagPage = ({ isNew = false }: { isNew?: boolean }) => {
         </Box>
       </Box>
 
-      <Dialog open={confirm} onClose={() => setConfirm(false)}>
-        <DialogTitle sx={{ ...MONO, fontSize: '0.95rem' }}>
-          {item?.configured ? t.confirmResetTitle : t.confirmDeleteTitle}
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ ...MONO, fontSize: '0.8rem' }}>
-            {item && (item.configured ? t.confirmResetText(item.id) : t.confirmDeleteText(item.id))}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirm(false)} sx={{ ...MONO, textTransform: 'none' }}>{t.cancel}</Button>
-          <Button
-            onClick={reset}
-            color={item?.configured ? 'primary' : 'error'}
-            variant="contained"
-            disableElevation
-            sx={{ ...MONO, textTransform: 'none' }}
-          >
-            {item?.configured ? t.resetToConfigured : t.deleteFlag}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={confirm}
+        title={item?.configured ? t.confirmResetTitle : t.confirmDeleteTitle}
+        confirm={item?.configured ? t.resetToConfigured : t.deleteFlag}
+        danger={!item?.configured}
+        onConfirm={() => void reset()}
+        onClose={() => setConfirm(false)}
+      >
+        {item && (item.configured ? t.confirmResetText(item.id) : t.confirmDeleteText(item.id))}
+      </ConfirmDialog>
     </Box>
   );
 };

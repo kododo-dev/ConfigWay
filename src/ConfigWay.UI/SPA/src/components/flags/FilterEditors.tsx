@@ -3,7 +3,6 @@ import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
 import Slider from '@mui/material/Slider';
 import TextField from '@mui/material/TextField';
@@ -11,6 +10,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
+import { StatusTag, codeSx } from '@kododo-dev/way-shell';
 import type { FeatureFilter, FilterParameters } from '../../api/flags';
 import { useI18n } from '../../i18n/I18nContext';
 import {
@@ -18,9 +18,7 @@ import {
 } from '../../utils/flags';
 import type { Audience } from '../../utils/flags';
 import ChipsInput from './ChipsInput';
-import { MONO } from './Panel';
-
-const HINT = { ...MONO, fontSize: '0.72rem', color: 'text.secondary' } as const;
+import { HINT } from './Panel';
 
 interface EditorProps {
   filter: FeatureFilter;
@@ -40,8 +38,6 @@ export const FilterEditor = ({ filter, onChange, registered, onValidity }: Edito
       return <CustomFilterEditor filter={filter} onChange={onChange} registered={registered} onValidity={onValidity} />;
   }
 };
-
-// ── Percentage ─────────────────────────────────────────────────────────────
 
 const PercentageEditor = ({ filter, onChange }: EditorProps) => {
   const { t } = useI18n();
@@ -83,8 +79,6 @@ const PercentInput = ({ value, onChange, label, width = 120 }: {
   />
 );
 
-// ── Time window ────────────────────────────────────────────────────────────
-
 const TimeWindowEditor = ({ filter, onChange }: EditorProps) => {
   const { t } = useI18n();
   const parameters = filter.parameters ?? {};
@@ -115,22 +109,13 @@ const TimeWindowEditor = ({ filter, onChange }: EditorProps) => {
             sx={{ minWidth: 220 }}
           />
         ))}
-        {stateLabel && (
-          <Chip
-            size="small"
-            label={stateLabel}
-            color={state === 'active' ? 'success' : 'default'}
-            variant={state === 'active' ? 'filled' : 'outlined'}
-          />
-        )}
+        {stateLabel && <StatusTag>{stateLabel}</StatusTag>}
       </Box>
       <Typography sx={HINT}>{t.windowTimeZone(zone)}</Typography>
-      {parameters.Recurrence != null && <Alert severity="info" sx={{ fontSize: '0.75rem' }}>{t.recurrenceKept}</Alert>}
+      {parameters.Recurrence != null && <Alert severity="info">{t.recurrenceKept}</Alert>}
     </>
   );
 };
-
-// ── Targeting ──────────────────────────────────────────────────────────────
 
 const TargetingEditor = ({ filter, onChange }: EditorProps) => {
   const { t } = useI18n();
@@ -147,15 +132,15 @@ const TargetingEditor = ({ filter, onChange }: EditorProps) => {
       <ChipsInput label={t.targetUsers} values={audience.Users} onChange={Users => set({ Users })} />
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Typography sx={{ ...MONO, fontSize: '0.75rem', fontWeight: 600 }}>{t.targetGroups}</Typography>
+        <Typography sx={{ fontSize: '0.875rem', fontWeight: 600 }}>{t.targetGroups}</Typography>
         {audience.Groups.map((group, index) => (
-          <Box key={index} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+          <Box key={index} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
             <TextField
               label={t.groupName}
               size="small"
               value={group.Name}
               onChange={e => setGroup(index, { Name: e.target.value })}
-              sx={{ flex: 1 }}
+              sx={{ flex: '1 1 160px' }}
             />
             <PercentInput
               label={t.groupRollout}
@@ -164,7 +149,7 @@ const TargetingEditor = ({ filter, onChange }: EditorProps) => {
               onChange={RolloutPercentage => setGroup(index, { RolloutPercentage })}
             />
             <Tooltip title={t.removeGroup}>
-              <IconButton size="small" onClick={() => set({ Groups: audience.Groups.filter((_, i) => i !== index) })}>
+              <IconButton aria-label={`${t.removeGroup}: ${group.Name || index + 1}`} onClick={() => set({ Groups: audience.Groups.filter((_, i) => i !== index) })}>
                 <DeleteOutlinedIcon fontSize="small" />
               </IconButton>
             </Tooltip>
@@ -172,10 +157,10 @@ const TargetingEditor = ({ filter, onChange }: EditorProps) => {
         ))}
         <Box>
           <Button
-            size="small"
+            variant="outlined"
+            color="inherit"
             startIcon={<AddIcon />}
             onClick={() => set({ Groups: [...audience.Groups, { Name: '', RolloutPercentage: 100 }] })}
-            sx={{ ...MONO, fontSize: '0.72rem', textTransform: 'none' }}
           >
             {t.addGroup}
           </Button>
@@ -205,38 +190,30 @@ const TargetingEditor = ({ filter, onChange }: EditorProps) => {
   );
 };
 
-// ── Custom filter ──────────────────────────────────────────────────────────
-
 /** Reports whether the JSON typed so far is valid, so that the page can block the save. */
 export type JsonValidity = (valid: boolean) => void;
 
 const CustomFilterEditor = ({ filter, onChange, registered, onValidity }: EditorProps & { registered: string[]; onValidity?: JsonValidity }) => {
   const { t } = useI18n();
   const [text, setText] = useState(() => JSON.stringify(filter.parameters ?? {}, null, 2));
-  const [invalid, setInvalid] = useState(false);
+  const invalid = parseParameters(text) === null;
 
-  // A filter replaced from outside (discard, reload) brings its own parameters.
+  // A filter replaced from outside brings its own parameters.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setText(current => {
-      try {
-        if (JSON.stringify(JSON.parse(current)) === JSON.stringify(filter.parameters ?? {})) return current;
-      } catch { /* the text was not valid: replace it */ }
-      return JSON.stringify(filter.parameters ?? {}, null, 2);
+      const parsed = parseParameters(current);
+      return parsed && JSON.stringify(parsed) === JSON.stringify(filter.parameters ?? {})
+        ? current
+        : JSON.stringify(filter.parameters ?? {}, null, 2);
     });
   }, [filter.parameters]);
 
   const changeText = (next: string) => {
     setText(next);
-    try {
-      const parsed = JSON.parse(next === '' ? '{}' : next);
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
-      setInvalid(false);
-      onValidity?.(true);
-      onChange({ ...filter, parameters: parsed });
-    } catch {
-      setInvalid(true);
-      onValidity?.(false);
-    }
+    const parsed = parseParameters(next);
+    onValidity?.(parsed !== null);
+    if (parsed) onChange({ ...filter, parameters: parsed });
   };
 
   const custom = registered.filter(r => filterKind(r) === 'Custom');
@@ -251,7 +228,7 @@ const CustomFilterEditor = ({ filter, onChange, registered, onValidity }: Editor
         onInputChange={(_, name) => onChange({ ...filter, name })}
         renderInput={params => <TextField {...params} label={t.filterName} size="small" />}
       />
-      {unregistered && <Alert severity="warning" sx={{ fontSize: '0.75rem' }}>{t.unregisteredFilter}</Alert>}
+      {unregistered && <Alert severity="warning">{t.unregisteredFilter}</Alert>}
       <TextField
         label={t.filterParameters}
         value={text}
@@ -261,8 +238,17 @@ const CustomFilterEditor = ({ filter, onChange, registered, onValidity }: Editor
         multiline
         minRows={3}
         size="small"
-        slotProps={{ htmlInput: { spellCheck: false, style: { ...MONO, fontSize: '0.78rem' } } }}
+        slotProps={{ htmlInput: { spellCheck: false, sx: codeSx } }}
       />
     </>
   );
 };
+
+function parseParameters(text: string): FilterParameters | null {
+  try {
+    const parsed: unknown = JSON.parse(text === '' ? '{}' : text);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as FilterParameters : null;
+  } catch {
+    return null;
+  }
+}

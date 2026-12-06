@@ -123,3 +123,56 @@ internal class SensitiveCredentials
     [DataType(DataType.Password)]
     public string Secret { get; set; } = string.Empty;
 }
+
+internal class FractionOptions
+{
+    public double  Ratio { get; set; }
+    public decimal Price { get; set; }
+}
+
+internal class MenuOptions
+{
+    public List<MenuItem> Items { get; set; } = [];
+    public MenuItem       Root  { get; set; } = new();
+}
+
+internal class MenuItem
+{
+    public string         Name     { get; set; } = string.Empty;
+    public List<MenuItem> Children { get; set; } = [];
+    public MenuItem?      Next     { get; set; }
+}
+
+internal class DefaultsOptions
+{
+    public bool     Enabled  { get; set; } = true;
+    public int      Port     { get; set; } = 25;
+    public double   Ratio    { get; set; } = 0.5;
+    public Severity Level    { get; set; } = Severity.High;
+    public string   Host     { get; set; } = "smtp.local";
+    public int?     Optional { get; set; }
+
+    [DataType(DataType.Password)]
+    public string Secret { get; set; } = "default-secret";
+
+    public RetryOptions       Retry   { get; set; } = new() { Retries = 7 };
+    public List<ServerOptions> Servers { get; set; } = [];
+}
+
+internal class RetryOptions
+{
+    public int Retries { get; set; } = 3;
+}
+
+internal class ServerOptions
+{
+    public string Host { get; set; } = string.Empty;
+    public int    Port { get; set; } = 25;
+}
+
+internal class SecretListOptions
+{
+    [DataType(DataType.Password)]
+    public List<string> Keys  { get; set; } = [];
+    public List<string> Plain { get; set; } = [];
+}

@@ -83,4 +83,15 @@ public class InMemoryStoreTests
         var result = await _store.GetAllAsync();
         Assert.Equal(5, result.Count);
     }
+
+    [Fact]
+    public async Task Update_DeletesThenSets()
+    {
+        await _store.SetAsync([new Setting("A", "1"), new Setting("B", "2")]);
+
+        await _store.UpdateAsync([new Setting("B", "3"), new Setting("C", "4")], ["A", "B"]);
+
+        var result = await _store.GetAllAsync();
+        Assert.Equal(["B=3", "C=4"], result.Select(x => $"{x.Key}={x.Value}").Order());
+    }
 }

@@ -14,6 +14,7 @@ internal sealed class ResetFeatureFlagHandler(
             ?? throw RequestException.NotFound($"The flag '{request.Id}' has no override.");
 
         await configuration.Store.DeleteAsync([stored.Key], cancellationToken);
-        await configurationEditor.ReloadAllAsync(cancellationToken);
+        // Once saved, the change must reach this instance even if the client has gone away.
+        await configurationEditor.ReloadAllAsync(CancellationToken.None);
     }
 }
