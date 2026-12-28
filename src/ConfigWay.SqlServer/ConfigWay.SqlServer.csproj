@@ -7,6 +7,8 @@
 
     <ItemGroup>
       <PackageReference Include="Microsoft.Data.SqlClient" />
+      <!-- Override the transitive 10.0.15 dependency of SqlClient (NU1903). -->
+      <PackageReference Include="Microsoft.Bcl.Cryptography" />
     </ItemGroup>
 
     <ItemGroup>

@@ -26,12 +26,16 @@ public abstract class StoreConfigurationProvider : Microsoft.Extensions.Configur
     {
     }
 
-    internal void Apply(IReadOnlyList<Setting> settings)
+    internal void Apply(IReadOnlyList<Setting> settings) => Publish(Prepare(settings));
+
+    internal void Publish(Dictionary<string, string?> data) => Data = data;
+
+    internal Dictionary<string, string?> Prepare(IReadOnlyList<Setting> settings)
     {
         var data = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in Select(settings))
             data[key] = value;
-        Data = data;
+        return data;
     }
 
     internal void NotifyReload() => OnReload();

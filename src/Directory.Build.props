@@ -1,4 +1,9 @@
 ﻿<Project>
+  <!-- Keep dotnet test and the CI filters on the installed VSTest adapter with xUnit v3 4.x. -->
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+  </PropertyGroup>
+
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>

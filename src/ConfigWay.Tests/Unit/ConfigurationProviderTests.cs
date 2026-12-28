@@ -9,6 +9,35 @@ namespace Kododo.ConfigWay.Tests.Unit;
 
 public class ConfigurationProviderTests
 {
+    private sealed class FlakyProvider : StoreConfigurationProvider
+    {
+        public bool Fail { get; set; }
+        protected override IEnumerable<KeyValuePair<string, string?>> Select(IReadOnlyList<Setting> settings) =>
+            Fail ? throw new InvalidOperationException() : settings.Select(s => KeyValuePair.Create<string, string?>(s.Key, s.Value));
+    }
+
+    [Fact]
+    public async Task FailedExtensionLeavesPreviousValuesAndRetriesUnchangedStore()
+    {
+        var store = Substitute.For<IStore>();
+        store.GetAllAsync().Returns([new Setting("Simple:Name", "old")]);
+        var extension = new FlakyProvider();
+        var provider = new ConfigurationProvider(new Configuration(store, [new CoreOptions("Simple", typeof(SimpleOptions))]), [extension]);
+        provider.Load();
+        var token = provider.GetReloadToken();
+        store.GetAllAsync().Returns([new Setting("Simple:Name", "new")]);
+        extension.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => provider.ReloadIfChangedAsync(CancellationToken.None));
+        Assert.True(provider.TryGet("Simple:Name", out var previous));
+        Assert.Equal("old", previous);
+        Assert.False(token.HasChanged);
+        extension.Fail = false;
+        Assert.True(await provider.ReloadIfChangedAsync(CancellationToken.None));
+        Assert.True(token.HasChanged);
+        Assert.True(extension.TryGet("Simple:Name", out var current));
+        Assert.Equal("new", current);
+    }
+
     [Fact]
     public void Load_IncludesOnlyKeysRegisteredForKnownOptions()
     {

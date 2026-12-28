@@ -130,9 +130,7 @@ internal sealed class ConfigurationProvider(
             _initialized = true;
         }
 
-        var settings = await configuration.Store.GetAllAsync(stoppingToken);
-        _storeLoaded = true;
-        return settings;
+        return await configuration.Store.GetAllAsync(stoppingToken);
     }
 
     protected override IEnumerable<KeyValuePair<string, string?>> Select(IReadOnlyList<Setting> settings) =>
@@ -142,11 +140,15 @@ internal sealed class ConfigurationProvider(
 
     private void Apply(IReadOnlyList<Setting> settings, bool notify)
     {
-        _loaded = Snapshot(settings);
-
-        Apply(settings);
-        foreach (var extension in _extensions)
-            extension.Apply(settings);
+        // A custom selector can throw. Stage all providers before publishing any changes.
+        var snapshot = Snapshot(settings);
+        var data = Prepare(settings);
+        var updates = _extensions.Select(p => (Provider: p, Data: p.Prepare(settings))).ToArray();
+        Publish(data);
+        foreach (var update in updates)
+            update.Provider.Publish(update.Data);
+        _loaded = snapshot;
+        if (notify) _storeLoaded = true;
 
         if (!notify)
             return;
